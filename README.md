@@ -106,7 +106,10 @@ on its way into the next command — `Ctrl/⌘+click` opens instead: a file Spec
 can show (markdown, an image, any text) in a pane split off the one you clicked
 in, a URL in the browser, a directory in the file manager, and everything else in
 whatever application owns its type — except anything the OS would run, which is
-revealed in the file manager instead. `~` is expanded and a relative path is
+revealed in the file manager instead. `Ctrl/⌘+Shift+click` shows where it is: a
+URL still opens in the browser, and a path is shown selected in its folder.
+Hyperlinks a program prints as OSC 8 (Claude Code's links) behave the same, with
+no "potentially dangerous" prompt. `~` is expanded and a relative path is
 resolved against that pane's directory. It works in panes running Claude Code,
 vim or lazygit too — the click copies on its way through and still reaches the
 program, and a path or URL the program broke onto two rows copies whole. What

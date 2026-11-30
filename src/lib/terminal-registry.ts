@@ -33,7 +33,7 @@ import { themeToXterm, DEFAULT_THEME } from "./theme";
 import { installClickVsDragSelection } from "./mouse-selection";
 import { installSelectionFollow, type SelectionFollow } from "./selection-follow";
 import { selectionText } from "./selection-text";
-import { installLinkLayer } from "./terminal-links";
+import { INERT_LINK_HANDLER, installLinkLayer } from "./terminal-links";
 import { preparePaste } from "./paste";
 import { publishStoreChange, registerStoreSync } from "./store-sync";
 import { cancelPendingRestore, takePendingRestore } from "./session-restore";
@@ -1026,6 +1026,9 @@ export async function createTerminalInstance(
     allowTransparency: true,
     theme: currentXtermTheme,
     allowProposedApi: true,
+    // Never xterm's default OSC 8 handler (a "potentially dangerous" confirm,
+    // then window.open): the link layer routes those clicks once attached.
+    linkHandler: INERT_LINK_HANDLER,
   });
 
   if (markFirstRender) {

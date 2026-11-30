@@ -11,7 +11,20 @@
 // the modifier every browser already uses for "do the other thing", and here it
 // opens: a URL in the browser, a file Specterm can display in a pane beside
 // this one, anything else in whatever application the OS gives it, and a
-// directory in the file manager.
+// directory in the file manager. Ctrl/⌘+Shift+click is "show me where it is":
+// a URL still goes to the browser, and a path is revealed selected in its
+// folder, whatever kind of file it is.
+//
+// # Hyperlinks a program wrapped in OSC 8
+//
+// Claude Code prints its links as OSC 8 hyperlinks: the URL travels in an
+// escape sequence and the row may show only a label. xterm activates those on
+// its own, and its default handler asks `confirm("…could potentially be
+// dangerous")` and then opens a window — after this layer had already acted on
+// the same click, so the link opened first and the warning came second. The
+// layer takes those clicks over (see installLinkLayer), so an OSC 8 link
+// behaves exactly like one matched in the text, and a click this layer already
+// handled is not handled twice.
 //
 // # Why this doesn't use xterm's linkifier
 //
@@ -33,7 +46,7 @@
 // lib/link-target.ts; both stay DOM-free so the guessing can be tested
 // directly.
 
-import type { Terminal } from "@xterm/xterm";
+import type { ILinkHandler, Terminal } from "@xterm/xterm";
 import { lineSuffixOf, opensInSpecterm, resolveMatchedPath } from "./path-links";
 import { targetAt, type HoverTarget } from "./link-target";
 import { homeDir, locatePath, type LocateContext } from "./path-locate";
@@ -53,6 +66,13 @@ function sameTarget(a: HoverTarget | null, b: HoverTarget | null): boolean {
     return s.y === o.y && s.x0 === o.x0 && s.x1 === o.x1;
   });
 }
+
+/**
+ * The OSC 8 handler for a terminal with no link layer attached. `null` would
+ * bring back xterm's default — the "could potentially be dangerous" confirm
+ * and a window.open — so it is replaced by one that does nothing instead.
+ */
+export const INERT_LINK_HANDLER: ILinkHandler = { activate: () => {} };
 
 // Panes with a live link layer, so the selection bridge can ask this one
 // question about a click it is holding: was it aimed at a link?
@@ -239,13 +259,37 @@ export function installLinkLayer(
   }
   layers.set(container, activateAt);
 
+  // Set while this layer is acting on a click, for the rest of the task the
+  // click is dispatched in. xterm's own link handling sees the same click
+  // afterwards — the same event in a plain pane, the selection bridge's replay
+  // of it in one whose program owns the mouse; either way synchronously, after
+  // this layer — and must not act on it a second time. A timeout, not a
+  // microtask: microtasks run between the listeners of a single dispatch.
+  let handledThisTask = false;
+  let handledTimer: ReturnType<typeof setTimeout> | undefined;
+
   function activate(event: MouseEvent, hit: HoverTarget): void {
-    if (event.ctrlKey || event.metaKey) {
-      void openTarget(event, hit, opts);
-      return;
-    }
-    void copyTarget(event, hit, opts);
+    handledThisTask = true;
+    clearTimeout(handledTimer);
+    handledTimer = setTimeout(() => {
+      handledThisTask = false;
+    }, 0);
+    routeClick(event, hit, opts);
   }
+
+  // An OSC 8 hyperlink whose row shows a label rather than the URL is
+  // something only xterm knows is there, so its click arrives here — with the
+  // URL — and is routed the same way a matched link is.
+  term.options.linkHandler = {
+    // file:// links are let through to be treated as the path they name;
+    // routeClick decides what may be opened.
+    allowNonHttpProtocols: true,
+    activate: (event, uri) => {
+      if (handledThisTask) return;
+      const hit = oscTarget(uri);
+      if (hit) routeClick(event, hit, opts);
+    },
+  };
 
   // Capture phase, so these run before the selection bridge decides what to do
   // with the same press.
@@ -268,6 +312,8 @@ export function installLinkLayer(
     onScroll.dispose();
     onResize.dispose();
     clearTimeout(timer);
+    clearTimeout(handledTimer);
+    term.options.linkHandler = INERT_LINK_HANDLER;
     overlay.remove();
     screen.style.cursor = "";
   };
@@ -314,6 +360,39 @@ async function copyTarget(event: MouseEvent, hit: HoverTarget, opts: LinkOpts): 
   await copyTerminalLink(event, text);
 }
 
+/**
+ * What a click does, by its modifiers: copy, open (Ctrl/⌘), or show where it
+ * is (Ctrl/⌘+Shift).
+ */
+function routeClick(event: MouseEvent, hit: HoverTarget, opts: LinkOpts): void {
+  const modified = event.ctrlKey || event.metaKey;
+  if (modified && event.shiftKey) void revealTarget(event, hit, opts);
+  else if (modified) void openTarget(event, hit, opts);
+  else void copyTarget(event, hit, opts);
+}
+
+/**
+ * The target an OSC 8 hyperlink stands for. A `file://` URI is the path it
+ * names, so it copies, opens and reveals like a path printed in the text; a
+ * `file://host/…` one names a network share and is dropped.
+ */
+function oscTarget(uri: string): HoverTarget | null {
+  if (!/^file:/i.test(uri)) return { kind: "url", text: uri, segments: [] };
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return null;
+  }
+  if (url.host && url.host !== "localhost") return null;
+  let p = decodeURIComponent(url.pathname);
+  if (os === "windows") {
+    // `/C:/Users/x` → `C:\Users\x`
+    p = p.replace(/^\/([A-Za-z]:)/, "$1").replace(/\//g, "\\");
+  }
+  return p ? { kind: "path", text: p, segments: [] } : null;
+}
+
 /** A bare `www.example.com` is a URL the moment someone clicks it. */
 function withScheme(url: string): string {
   return /^[A-Za-z][A-Za-z0-9+.-]*:/.test(url) ? url : `https://${url}`;
@@ -337,47 +416,18 @@ async function openTarget(
   const backend = await getBackend();
 
   if (hit.kind === "url") {
-    const url = withScheme(hit.text);
-    // The host only hands web and mail links to the OS (see open-external in
-    // electron/main.cjs); saying "Opening" for a file:// or ssh:// it drops
-    // would be a lie.
-    if (!/^(https?|mailto):/i.test(url)) {
-      flash(event, `Won't open ${forFlash(hit.text)}`, "problem");
-      return;
-    }
-    await backend.openExternal(url);
-    flash(event, `Opening ${forFlash(hit.text)}`);
+    await openUrl(event, hit.text);
     return;
   }
 
-  // Looked for, not just joined onto the pane's directory (lib/path-locate.ts).
-  // Not found anywhere, the plain join is what gets reported missing.
-  const ctx = locateContext(opts);
-  const resolved =
-    (await locatePath(hit.text, ctx).catch(() => null)) ??
-    resolveMatchedPath(hit.text, { cwd: ctx.cwd, home: await homeDir(), windows: ctx.windows });
-  if (!resolved) {
-    flash(event, `Nowhere to look for ${forFlash(hit.text)}`, "problem");
-    return;
-  }
-
-  // Not even stat'd: on Windows that alone connects to the host (see
-  // isNetworkSharePath in electron/main.cjs).
-  if (os === "windows" && /^[\\/]{2}/.test(resolved)) {
-    flash(event, `Won't open a network path: ${forFlash(resolved)}`, "problem");
-    return;
-  }
-
-  const stat = await backend.statPath(resolved);
-  if (!stat.exists) {
-    flash(event, `Not here any more: ${forFlash(resolved)}`, "problem");
-    return;
-  }
+  const found = await existingPath(event, hit, opts);
+  if (!found) return;
+  const { resolved, isDirectory } = found;
 
   // A file Specterm can display opens where you are looking — a pane split off
   // this one, not a new tab and certainly not a second copy of the app. The
   // pane appearing is its own confirmation, so nothing is flashed for it.
-  if (!stat.isDirectory && opensInSpecterm(resolved)) {
+  if (!isDirectory && opensInSpecterm(resolved)) {
     opts.openFile(resolved);
     return;
   }
@@ -394,6 +444,82 @@ async function openTarget(
   } else {
     flash(event, `Nothing opens ${forFlash(resolved)}`, "problem");
   }
+}
+
+/**
+ * Ctrl/⌘+Shift+click: show where the thing is. A URL has no folder, so it
+ * opens in the browser as Ctrl/⌘+click does. A path — file or directory — is
+ * shown selected in its containing folder, never opened, so this is also the
+ * safe way to reach a file the OS would run.
+ */
+async function revealTarget(
+  event: MouseEvent,
+  hit: HoverTarget,
+  opts: LinkOpts
+): Promise<void> {
+  window.getSelection()?.removeAllRanges();
+  if (hit.kind === "url") {
+    await openUrl(event, hit.text);
+    return;
+  }
+  const found = await existingPath(event, hit, opts);
+  if (!found) return;
+  const backend = await getBackend();
+  // `false` even for a directory: revealInFileManager opens a directory into
+  // itself, and what was asked for is the folder it sits in.
+  await backend.revealInFileManager(found.resolved, false);
+  flash(event, `Shown in folder: ${forFlash(found.resolved)}`);
+}
+
+/** Hand a URL to the browser, or say why it wasn't. */
+async function openUrl(event: MouseEvent, text: string): Promise<void> {
+  const url = withScheme(text);
+  // The host only hands web and mail links to the OS (see open-external in
+  // electron/main.cjs); saying "Opening" for a file:// or ssh:// it drops
+  // would be a lie.
+  if (!/^(https?|mailto):/i.test(url)) {
+    flash(event, `Won't open ${forFlash(text)}`, "problem");
+    return;
+  }
+  const backend = await getBackend();
+  await backend.openExternal(url);
+  flash(event, `Opening ${forFlash(text)}`);
+}
+
+/**
+ * The real path a clicked path stands for, when it is there to act on. Every
+ * way it isn't is flashed, and answers null.
+ */
+async function existingPath(
+  event: MouseEvent,
+  hit: HoverTarget,
+  opts: LinkOpts
+): Promise<{ resolved: string; isDirectory: boolean } | null> {
+  // Looked for, not just joined onto the pane's directory (lib/path-locate.ts).
+  // Not found anywhere, the plain join is what gets reported missing.
+  const ctx = locateContext(opts);
+  const resolved =
+    (await locatePath(hit.text, ctx).catch(() => null)) ??
+    resolveMatchedPath(hit.text, { cwd: ctx.cwd, home: await homeDir(), windows: ctx.windows });
+  if (!resolved) {
+    flash(event, `Nowhere to look for ${forFlash(hit.text)}`, "problem");
+    return null;
+  }
+
+  // Not even stat'd: on Windows that alone connects to the host (see
+  // isNetworkSharePath in electron/main.cjs).
+  if (os === "windows" && /^[\\/]{2}/.test(resolved)) {
+    flash(event, `Won't open a network path: ${forFlash(resolved)}`, "problem");
+    return null;
+  }
+
+  const backend = await getBackend();
+  const stat = await backend.statPath(resolved);
+  if (!stat.exists) {
+    flash(event, `Not here any more: ${forFlash(resolved)}`, "problem");
+    return null;
+  }
+  return { resolved, isDirectory: stat.isDirectory };
 }
 
 // The flash — what tells you the click landed, and what it did. It lives on
