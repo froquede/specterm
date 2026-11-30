@@ -42,14 +42,14 @@ async function clickCell(col, row) {
   await new Promise((r) => setTimeout(r, 900));
 }
 
-async function modifierClickCell(col, row) {
+async function modifierClickCell(col, row, keys = ["Control"]) {
   const m = await metrics();
   await win.mouse.move(m.x + m.cw * (col + 0.5), m.y + m.ch * (row + 0.5));
   await new Promise((r) => setTimeout(r, 400));
-  await win.keyboard.down("Control");
+  for (const k of keys) await win.keyboard.down(k);
   await win.mouse.down();
   await win.mouse.up();
-  await win.keyboard.up("Control");
+  for (const k of [...keys].reverse()) await win.keyboard.up(k);
   await new Promise((r) => setTimeout(r, 600));
 }
 
@@ -173,6 +173,55 @@ check("it is that file", opened.text.includes("LINKED_MARKDOWN_OK"), opened.text
 check("no new tab was made", opened.tabs === tabsBefore, `tabs ${tabsBefore} → ${opened.tabs}`);
 check("no second window", (await app.windows()).length === 1, `windows=${(await app.windows()).length}`);
 fs.rmSync(mdPath, { force: true });
+
+// Ctrl+Shift+click shows where a path is instead of opening it. The reveal is
+// stubbed in the main process: a real one would open a file manager window in
+// the middle of the run.
+await app.evaluate(({ shell }) => {
+  globalThis.__revealed = [];
+  shell.showItemInFolder = (p) => globalThis.__revealed.push(p);
+});
+const revealPath = path.join(os.tmpdir(), `specterm-reveal-${process.pid}.md`);
+fs.writeFileSync(revealPath, "# reveal\n");
+const panesBeforeReveal = await win.evaluate(() => document.querySelectorAll(".pane").length);
+await echoLine(revealPath);
+await app.evaluate(({ clipboard }) => clipboard.writeText("untouched"));
+await modifierClickCell(6, 0, ["Control", "Shift"]);
+const revealed = await app.evaluate(() => globalThis.__revealed);
+check("ctrl+shift click reveals the file", revealed.includes(revealPath), JSON.stringify(revealed));
+check(
+  "ctrl+shift click opens no pane",
+  (await win.evaluate(() => document.querySelectorAll(".pane").length)) === panesBeforeReveal
+);
+check("ctrl+shift click doesn't copy", (await clip()) === "untouched", await clip());
+fs.rmSync(revealPath, { force: true });
+
+// OSC 8 hyperlinks, which is how Claude Code prints its links. xterm's default
+// handler for them asked a "potentially dangerous" confirm after the click had
+// already been handled; no dialog may appear, and a link whose row shows only a
+// label still copies its URL.
+let dialogs = 0;
+win.on("dialog", (d) => {
+  dialogs++;
+  void d.dismiss();
+});
+await app.evaluate(({ clipboard }) => clipboard.writeText("before-osc8"));
+await win.keyboard.type(
+  `clear; printf '\\033]8;;https://example.com/osc-label\\033\\\\see the docs\\033]8;;\\033\\\\\\n'`
+);
+await win.keyboard.press("Enter");
+await new Promise((r) => setTimeout(r, 1200));
+await clickCell(2, 0);
+check("osc8 label click copies its url", (await clip()) === "https://example.com/osc-label", await clip());
+
+await win.keyboard.type(
+  `clear; printf '\\033]8;;https://example.com/osc-same\\033\\\\https://example.com/osc-same\\033]8;;\\033\\\\\\n'`
+);
+await win.keyboard.press("Enter");
+await new Promise((r) => setTimeout(r, 1200));
+await clickCell(5, 0);
+check("osc8 url click copies", (await clip()) === "https://example.com/osc-same", await clip());
+check("no confirm dialog for osc8 links", dialogs === 0, `dialogs=${dialogs}`);
 
 // The shapes a TUI draws: a frame rule hard against the path, an agent's file
 // mention, and a pane whose program has grabbed the mouse.
