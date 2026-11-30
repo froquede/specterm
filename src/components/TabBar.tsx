@@ -34,7 +34,7 @@ import {
   attentionTitle,
   type AttentionKind,
 } from "../stores/attention";
-import { collectLeaves } from "../lib/split-tree";
+import { collectLeaves, findLeafNode } from "../lib/split-tree";
 import { updaterPhase, updaterVersion } from "../stores/updater";
 import {
   dismissPluginToast,
@@ -68,6 +68,12 @@ interface TabBarProps {
   onCommitRename: (tabId: string, title: string) => void;
   onCancelRename: () => void;
   onReorder: (sourceId: string, targetId: string, before: boolean) => void;
+  // A chip released on the middle of another chip: fold the dragged tab into
+  // that one (tabs.mergeTab).
+  onMerge?: (sourceId: string, targetId: string) => void;
+  // What a tab's focused pane is called, for the hint under a chip a pane is
+  // being dragged over ("Goes right of …").
+  activePaneTitle?: (tabId: string) => string;
   // Released outside the window: hand this tab off to another window (or a new
   // one). See src/stores/tear-off.ts.
   onTearOff: (tabId: string) => void;
@@ -80,6 +86,18 @@ interface TabBarProps {
 // a click. Tabs have no dedicated drag handle (unlike panes' title-bar), so a
 // plain click must not trigger a reorder.
 const DRAG_THRESHOLD = 4;
+
+// How much of each end of a chip still means "reorder" when another chip is
+// dragged over it; the middle between them means "merge into this tab". A
+// quarter of the chip, held between 10 and 36 px. The floor keeps reordering
+// reachable on the narrowest chip the bar draws (a short title plus the close
+// button is about 50 px, which leaves 12-13 px a side and a 25 px middle); the
+// ceiling stops a long-titled chip from turning into a wide reorder zone with
+// the merge squeezed into a sliver — at 200 px the middle is still 128 px. A
+// fixed fraction alone (the old halves) had no middle at all.
+function reorderBand(width: number) {
+  return Math.min(Math.max(width * 0.25, 10), 36);
+}
 
 // Is anything in this tab waiting on the user, and if so what's the most urgent
 // of it? A tab is only ever a summary of its panes: the dot says "there is
@@ -214,9 +232,12 @@ export default function TabBar(props: TabBarProps) {
         return;
       }
       const rect = target.getBoundingClientRect();
+      const band = reorderBand(rect.width);
+      const x = ev.clientX - rect.left;
       setTabDropTarget({
         tabId: targetId,
-        before: ev.clientX < rect.left + rect.width / 2,
+        before: x < rect.width / 2,
+        merge: x >= band && x <= rect.width - band,
       });
     }
 
@@ -237,6 +258,9 @@ export default function TabBar(props: TabBarProps) {
         if (tearOff) {
           suppressClick = true;
           props.onTearOff(tabId);
+        } else if (dt?.merge) {
+          suppressClick = true;
+          props.onMerge?.(tabId, dt.tabId);
         } else if (dt) {
           suppressClick = true;
           props.onReorder(tabId, dt.tabId, dt.before);
@@ -332,11 +356,41 @@ export default function TabBar(props: TabBarProps) {
   // Not for a pane that is already the whole tab, though: it has nothing to
   // detach from, so the drop is a no-op and lighting the bar up would promise
   // something that doesn't happen.
-  const activeTab = () => props.tabs.find((t) => t.id === props.activeTabId);
+  //
+  // The pane's own tab, not the active one: holding it over a chip may have
+  // brought another tab to the front (stores/pane-drag.ts).
+  const tabOfDraggedPane = () => {
+    const paneId = draggingPaneId();
+    return paneId === null
+      ? undefined
+      : props.tabs.find((t) => findLeafNode(t.root, paneId));
+  };
   const newTabDrop = () => {
     if (draggingPaneId() === null || !dropNewTab()) return false;
-    const tab = activeTab();
+    const tab = tabOfDraggedPane();
     return !!tab && collectLeaves(tab.root).length > 1;
+  };
+
+  // A chip a pane is being dragged over says where a release would put it:
+  // beside its tab's focused pane, on the right. Gone once the hold has brought
+  // the tab to the front — its own drop zones say more than this can. Portalled
+  // and placed from the chip's rect, like the plugin toast: the tab list clips
+  // anything that hangs out of it.
+  const paneHint = () => {
+    const tabId = dropTabId();
+    if (draggingPaneId() === null || !tabId || tabId === props.activeTabId) return null;
+    const own = tabOfDraggedPane();
+    if (own?.id === tabId) return null;
+    const title = props.activePaneTitle?.(tabId);
+    if (!title) return null;
+    const chip = document.querySelector<HTMLElement>(`.tab-bar [data-tab-id="${tabId}"]`);
+    if (!chip) return null;
+    const rect = chip.getBoundingClientRect();
+    const margin = 8;
+    const left = Math.min(Math.max(margin, rect.left), window.innerWidth - 240 - margin);
+    return tabBarEdge() === "bottom"
+      ? { title, left, bottom: window.innerHeight - rect.top + 6 }
+      : { title, left, top: rect.bottom + 6 };
   };
 
   return (
@@ -470,6 +524,23 @@ export default function TabBar(props: TabBarProps) {
           </Portal>
         )}
       </Show>
+      <Show when={paneHint()}>
+        {(hint) => (
+          <Portal>
+            <div
+              class="tab-drop-hint"
+              role="status"
+              style={{
+                left: `${hint().left}px`,
+                top: hint().top !== undefined ? `${hint().top}px` : undefined,
+                bottom: hint().bottom !== undefined ? `${hint().bottom}px` : undefined,
+              }}
+            >
+              Goes right of <strong>{hint().title}</strong>
+            </div>
+          </Portal>
+        )}
+      </Show>
       <div class="tab-list" onWheel={onTabListWheel}>
         <For each={props.tabs}>
           {(tab) => (
@@ -483,10 +554,20 @@ export default function TabBar(props: TabBarProps) {
                 // Highlighted while a dragged pane hovers this chip — release
                 // detaches the pane into this tab. Never the source tab (always
                 // the active one), where the drop would be a no-op.
+                //
+                // Nor the pane's own tab, once a hold has switched away from
+                // it: a release there just goes back.
                 "drop-tab":
-                  draggingPaneId() !== null &&
-                  dropTabId() === tab.id &&
-                  tab.id !== props.activeTabId,
+                  (draggingPaneId() !== null &&
+                    dropTabId() === tab.id &&
+                    tab.id !== props.activeTabId &&
+                    !findLeafNode(tab.root, draggingPaneId()!)) ||
+                  // A dragged chip over this chip's middle: release merges it
+                  // in. Same look as a pane on its way in — it is the same
+                  // promise, "this lands inside that tab".
+                  (draggingTabId() !== null &&
+                    tabDropTarget()?.tabId === tab.id &&
+                    !!tabDropTarget()?.merge),
               }}
               data-tab-id={tab.id}
               onClick={() => {
@@ -551,7 +632,8 @@ export default function TabBar(props: TabBarProps) {
               <Show
                 when={
                   draggingTabId() !== null &&
-                  tabDropTarget()?.tabId === tab.id
+                  tabDropTarget()?.tabId === tab.id &&
+                  !tabDropTarget()?.merge
                 }
               >
                 <div

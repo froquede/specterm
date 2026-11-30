@@ -1483,6 +1483,14 @@ try {
   check("the keymap is listed in settings", kbRows > 15, `${kbRows} rows`);
   const kbGroups = await win.locator(".keybinding-group").allTextContents();
   check("shortcuts are grouped", kbGroups.length >= 4, kbGroups.join(" / "));
+  // A row that ships without a chord isn't "Off": nobody switched it off.
+  const unboundChord = await win
+    .locator(".keybinding-entry", {
+      has: win.locator(".keybinding-name", { hasText: /^Split panes into tabs$/ }),
+    })
+    .locator(".keybinding-chord")
+    .textContent();
+  check("a row shipped without a chord reads Not set", unboundChord === "Not set", unboundChord);
   check(
     "a row shows the chord it answers to on this OS",
     (await newTabChord().textContent()) === NEW_TAB_LABEL,
@@ -2923,8 +2931,10 @@ try {
     const b = await win.locator(`.tab[data-tab-id="${rightTab}"]`).boundingBox();
     await win.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     await win.mouse.down();
-    // Past the right tab's midpoint → drop after it (before=false).
-    await win.mouse.move(b.x + b.width * 0.75, b.y + b.height / 2, { steps: 14 });
+    // Into the right tab's trailing end → drop after it (before=false). Not
+    // anywhere past its midpoint any more: the chip's middle merges the two
+    // tabs (TabBar's reorderBand), so a reorder aims for the end.
+    await win.mouse.move(b.x + b.width - 4, b.y + b.height / 2, { steps: 14 });
     await win.waitForTimeout(150);
     const dragging = await win.evaluate(
       (id) => !!document.querySelector(`.tab[data-tab-id="${id}"].dragging`),

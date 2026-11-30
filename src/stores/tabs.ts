@@ -71,6 +71,7 @@ import { restoreLastSession } from "./settings";
 import { closeWindow } from "./window-chrome";
 import { paneKind } from "../lib/pane-kinds";
 import { loadSidebarView, saveSidebarView } from "../lib/sidebar-state";
+import { offerUndo } from "./undo-toast";
 
 function createTerminalTab(cwd = ""): Tab {
   const leaf = createLeaf({ kind: "terminal", ptyId: null, cwd });
@@ -511,6 +512,85 @@ function resizeSplitsInTree(
   };
 }
 
+// --- Undo for moves between tabs ----------------------------------------------
+// Moving a pane to another tab, merging tabs or splitting one apart reshapes the
+// strip, and the drag versions are easy to do by accident (a release a few pixels
+// off lands on a chip, and a source tab left empty is gone). Each of those offers
+// an Undo for a few seconds (stores/undo-toast.ts).
+//
+// What it keeps is the tabs the move touched, as they were, and the ids of the
+// tabs the move left their panes in. Undoing swaps the second set back for the
+// first. Leaf ids never change in any of these moves, so the trees put back hold
+// the very same panes and every terminal rides through as it did on the way in.
+// The other tabs are left as they are now: undo is about this move, not a
+// snapshot of the whole window.
+//
+// It refuses once the panes it would rearrange are no longer exactly the ones
+// in those tabs: one was closed (putting the tree back would resurrect a dead
+// leaf), or one was added or moved in since (putting it back would drop it).
+function offerLayoutUndo(
+  message: string,
+  before: AppState,
+  touched: TabId[],
+  resultIds: TabId[]
+) {
+  const saved = touched
+    .map((id) => {
+      const index = before.tabs.findIndex((t) => t.id === id);
+      return { tab: before.tabs[index], index };
+    })
+    .filter((e) => e.tab)
+    .sort((a, b) => a.index - b.index);
+  const leafIds = new Set(saved.flatMap(({ tab }) => collectLeaves(tab.root).map((l) => l.id)));
+
+  const canUndo = () => {
+    const s = state();
+    const leaves: PaneId[] = [];
+    for (const id of resultIds) {
+      const tab = s.tabs.find((t) => t.id === id);
+      if (!tab) return false;
+      for (const leaf of collectLeaves(tab.root)) leaves.push(leaf.id);
+    }
+    return leaves.length === leafIds.size && leaves.every((id) => leafIds.has(id));
+  };
+
+  const undo = () => {
+    if (!canUndo()) return;
+    const s = state();
+    // The leaves as they are now, not as they were: a pane's content may have
+    // moved on (a viewer opened another file), and that is not part of the move.
+    const current = new Map<PaneId, PaneType>();
+    for (const id of resultIds) {
+      const tab = s.tabs.find((t) => t.id === id)!;
+      for (const leaf of collectLeaves(tab.root)) current.set(leaf.id, leaf.pane);
+    }
+    const refresh = (node: SplitNode): SplitNode =>
+      node.type === "leaf"
+        ? { ...node, pane: current.get(node.id) ?? node.pane }
+        : { ...node, first: refresh(node.first), second: refresh(node.second) };
+
+    const drop = new Set(resultIds);
+    const tabs = s.tabs.filter((t) => !drop.has(t.id));
+    // Back into the slots they had, lowest first, so each index still means
+    // what it meant when it was taken.
+    for (const { tab, index } of saved) {
+      tabs.splice(Math.min(index, tabs.length), 0, { ...tab, root: refresh(tab.root) });
+    }
+    const alive = new Set(tabs.map((t) => t.id));
+    const activeTabId = alive.has(before.activeTabId) ? before.activeTabId : s.activeTabId;
+    update(() => ({
+      ...s,
+      tabs,
+      activeTabId,
+      tabHistory: pushMru(s.tabHistory, s.activeTabId).filter(
+        (id) => id !== activeTabId && alive.has(id)
+      ),
+    }));
+  };
+
+  offerUndo({ message, canUndo, undo });
+}
+
 // One pending title per pane: a program that retitles itself on every spinner
 // frame must not cancel the title another tab is about to take.
 const titleDebounce = new Map<PaneId, number>();
@@ -523,6 +603,14 @@ export function useTabStore() {
 
     get activeTab(): Tab | undefined {
       return state().tabs.find((t) => t.id === state().activeTabId);
+    },
+
+    // What a tab's focused pane is called, for the hint that says where a pane
+    // dropped on the tab's chip would land.
+    activePaneTitle(tabId: TabId): string {
+      const tab = state().tabs.find((t) => t.id === tabId);
+      const leaf = tab && findLeafNode(tab.root, tab.activePaneId);
+      return leaf ? paneTitle(leaf) : "";
     },
 
     // A tab holding `pane`, or a terminal when none is given.
@@ -1194,6 +1282,10 @@ export function useTabStore() {
       }));
     },
 
+    // Drop a dragged pane on a pane of the active tab (or on the active tab's
+    // outer edge). The source is normally in the same tab, but not always:
+    // holding a dragged pane over another tab's chip opens that tab mid-drag
+    // (Pane.tsx), so the drop can land here from a tab that is now hidden.
     movePane(
       sourceId: PaneId,
       targetId: PaneId,
@@ -1203,6 +1295,10 @@ export function useTabStore() {
       const s = state();
       const idx = s.tabs.findIndex((t) => t.id === s.activeTabId);
       if (idx === -1) return;
+      if (!findLeafNode(s.tabs[idx].root, sourceId)) {
+        this.movePaneAcrossTabs(sourceId, targetId, edge, atRoot);
+        return;
+      }
 
       const root = s.tabs[idx].root;
       const newRoot =
@@ -1217,6 +1313,85 @@ export function useTabStore() {
           i === idx ? focusPaneInTab({ ...t, root: newRoot }, sourceId) : t
         ),
       }));
+    },
+
+    // movePane for a source that lives in another tab. The same three outcomes
+    // as within a tab, with the pane leaving its old tab the way movePaneToTab
+    // takes it (focus reseated there, the tab dropped if it is left empty):
+    //   - an edge splits the target pane, with the source on that side;
+    //   - the outer strip makes it a full column or row of the whole layout;
+    //   - the centre swaps the two, so the target pane takes the source's place
+    //     back in the other tab — what the centre zone promises everywhere.
+    movePaneAcrossTabs(
+      sourceId: PaneId,
+      targetId: PaneId,
+      edge: DropEdge,
+      atRoot = false
+    ) {
+      const s = state();
+      const tgtIdx = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const srcIdx = s.tabs.findIndex((t) => findLeafNode(t.root, sourceId));
+      if (tgtIdx === -1 || srcIdx === -1 || srcIdx === tgtIdx) return;
+      const srcTab = s.tabs[srcIdx];
+      const tgtTab = s.tabs[tgtIdx];
+      const source = findLeafNode(srcTab.root, sourceId);
+      const target = findLeafNode(tgtTab.root, targetId);
+      if (!source || !target) return;
+
+      let newTabs: Tab[];
+      if (edge === "center") {
+        const swap = (node: SplitNode, from: PaneId, to: SplitNode): SplitNode =>
+          node.type === "leaf"
+            ? node.id === from
+              ? to
+              : node
+            : { ...node, first: swap(node.first, from, to), second: swap(node.second, from, to) };
+        newTabs = s.tabs.map((t, i) => {
+          if (i === tgtIdx) {
+            return focusPaneInTab({ ...t, root: swap(t.root, targetId, source) }, sourceId);
+          }
+          if (i !== srcIdx) return t;
+          // The target pane stands where the source stood, focus included.
+          const root = swap(t.root, sourceId, target);
+          return {
+            ...t,
+            root,
+            activePaneId: t.activePaneId === sourceId ? targetId : t.activePaneId,
+            paneHistory: t.paneHistory.map((id) => (id === sourceId ? targetId : id)),
+          };
+        });
+      } else {
+        const prunedSrc = closePane(srcTab.root, sourceId);
+        const newTgtRoot: SplitNode = atRoot
+          ? {
+              type: "split",
+              id: nanoid(8),
+              direction: edge === "left" || edge === "right" ? "h" : "v",
+              first: edge === "left" || edge === "top" ? source : tgtTab.root,
+              second: edge === "left" || edge === "top" ? tgtTab.root : source,
+              ratio: 0.5,
+            }
+          : insertBeside(tgtTab.root, targetId, source, edge);
+        newTabs = s.tabs.map((t, i) => {
+          if (i === tgtIdx) return focusPaneInTab({ ...t, root: newTgtRoot }, sourceId);
+          if (i === srcIdx && prunedSrc !== null) return reseatFocus(t, prunedSrc, sourceId);
+          return t;
+        });
+        if (prunedSrc === null) newTabs = newTabs.filter((_, i) => i !== srcIdx);
+      }
+
+      const alive = new Set(newTabs.map((t) => t.id));
+      update(() => ({
+        ...s,
+        tabs: newTabs,
+        tabHistory: s.tabHistory.filter((id) => alive.has(id)),
+      }));
+      offerLayoutUndo(
+        `Pane moved to ${tgtTab.title}`,
+        s,
+        [srcTab.id, tgtTab.id],
+        [srcTab.id, tgtTab.id].filter((id) => alive.has(id))
+      );
     },
 
     // Detach a pane from its tab and graft it into another one. The pane's leaf
@@ -1271,6 +1446,12 @@ export function useTabStore() {
           (id) => id !== targetTabId && alive.has(id)
         ),
       }));
+      offerLayoutUndo(
+        `Pane moved to ${tgtTab.title}`,
+        s,
+        [srcTab.id, tgtTab.id],
+        [srcTab.id, tgtTab.id].filter((id) => alive.has(id))
+      );
     },
 
     // Pull a pane out of its split and give it a tab of its own — the gesture is
@@ -1312,6 +1493,7 @@ export function useTabStore() {
         activeTabId: tab.id,
         tabHistory: pushMru(s.tabHistory, s.activeTabId || null),
       }));
+      offerLayoutUndo("Pane moved to a new tab", s, [srcTab.id], [srcTab.id, tab.id]);
     },
 
     // Fold a whole tab into another one, layout and all. The source's tree goes
@@ -1375,6 +1557,7 @@ export function useTabStore() {
           (id) => id !== tgt.id && alive.has(id)
         ),
       }));
+      offerLayoutUndo("Tabs merged", s, [src.id, tgt.id], [tgt.id]);
     },
 
     // The inverse of mergeTab: every pane of a tab becomes a tab of its own,
@@ -1418,6 +1601,12 @@ export function useTabStore() {
         activeTabId: wasActive ? focused.id : s.activeTabId,
         tabHistory: s.tabHistory.filter((id) => id !== tabId),
       }));
+      offerLayoutUndo(
+        `Split into ${fresh.length} tabs`,
+        s,
+        [tabId],
+        fresh.map((t) => t.id)
+      );
       return fresh.map((t) => t.id);
     },
 

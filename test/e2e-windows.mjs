@@ -122,9 +122,11 @@ async function printMarker(win) {
 }
 
 // Drive the drag the renderer listens for, releasing outside the window.
-// `selector` picks the grab handle: a tab chip, or a pane's title bar.
-const dragOutOfWindow = (win, selector) =>
-  win.evaluate((sel) => {
+// `selector` picks the grab handle: a tab chip, or a pane's title bar. `via`,
+// when given, is passed over on the way out (its centre), for a drag that
+// crosses another drop target before it leaves.
+const dragOutOfWindow = (win, selector, via = null) =>
+  win.evaluate(([sel, viaSel]) => {
     const el = document.querySelector(sel);
     if (!el) throw new Error(`no element for ${sel}`);
     const box = el.getBoundingClientRect();
@@ -141,10 +143,13 @@ const dragOutOfWindow = (win, selector) =>
     });
     const startX = box.x + box.width / 2;
     const startY = box.y + box.height / 2;
+    const viaEl = viaSel ? document.querySelector(viaSel) : null;
+    const v = viaEl?.getBoundingClientRect();
     el.dispatchEvent(new PointerEvent("pointerdown", at(startX, startY)));
     // Past the drag threshold first, still inside — then clear of the window.
     for (const [x, y] of [
       [startX + 20, startY + 20],
+      ...(v ? [[v.x + v.width / 2, v.y + v.height / 2]] : []),
       [startX + 60, startY + 200],
       [-140, 320],
     ]) {
@@ -153,7 +158,7 @@ const dragOutOfWindow = (win, selector) =>
     }
     el.dispatchEvent(new PointerEvent("pointerup", at(-140, 320)));
     window.dispatchEvent(new PointerEvent("pointerup", at(-140, 320)));
-  }, selector);
+  }, [selector, via]);
 
 // Drag `selector`'s grab handle onto `targetSelector` and release there — an
 // in-window drop, unlike dragOutOfWindow above. Same synthetic sequence: the
@@ -364,8 +369,10 @@ try {
   // decides the drop from it. Windows A and B are stacked at the default
   // position, so the release may land on B (adopt) or on empty desktop (new
   // window); both are correct outcomes and both are asserted below.
+  // On its way out the chip crosses the other chip's middle, where a release
+  // would merge the two: leaving the window has to win over that.
   const activeTabSel = `[data-tab-id="${before[1]}"]`;
-  await dragOutOfWindow(winA, activeTabSel);
+  await dragOutOfWindow(winA, activeTabSel, `[data-tab-id="${before[0]}"]`);
   await winA.waitForTimeout(3000);
 
   const afterTear = app.windows();
@@ -374,6 +381,12 @@ try {
     "the torn-off tab leaves the source window",
     remaining.length === 1,
     `tabs=${remaining.length}`
+  );
+  const remainingPanes = await winA.$$eval(".pane[data-pane-id]", (els) => els.length);
+  check(
+    "crossing another chip's middle on the way out doesn't merge into it",
+    remainingPanes === 1,
+    `panes=${remainingPanes}`
   );
 
   // Wherever it landed, find the window now holding it and confirm the shell

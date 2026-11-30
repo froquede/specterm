@@ -56,7 +56,7 @@ import { registerPendingCommand } from "./lib/session-restore";
 import { shellQuoteCd, shellQuotePath } from "./lib/fspath";
 import { classifyDrop } from "./lib/file-drop";
 import { isMarkdownPath, isImagePath } from "./lib/file-kind";
-import { collectLeaves, findPane } from "./lib/split-tree";
+import { collectLeaves, findLeafNode, findPane } from "./lib/split-tree";
 import { isCollapsed, toggleCollapsed, zoomedPane, toggleZoom } from "./stores/pane-view";
 import { initWindowChrome } from "./stores/window-chrome";
 import TabBar from "./components/TabBar";
@@ -79,7 +79,8 @@ const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
 const PluginView = lazy(() => import("./components/PluginView"));
 const PluginsUpdatedDialog = lazy(() => import("./components/PluginsUpdatedDialog"));
 import type { PaneId, PaneType, PluginViewKey } from "./types";
-import { draggingPaneId, dropTarget } from "./stores/pane-drag";
+import { draggingPaneId, dropTarget, setPaneDragHost } from "./stores/pane-drag";
+import UndoToast from "./components/UndoToast";
 import { dragOver, setDragOver } from "./stores/tear-off";
 import { closeSearch, searchPaneId } from "./stores/terminal-search";
 import type { UnlistenFn } from "./backends";
@@ -87,6 +88,14 @@ import { WHEEL_STEP_COOLDOWN_MS, wheelDelta } from "./lib/wheel-step";
 
 export default function App() {
   const store = useTabStore();
+
+  // What a pane drag needs to open the tab under a held chip, and to go back
+  // to the one it started in when the drag comes to nothing.
+  setPaneDragHost({
+    activeTabId: () => store.state.activeTabId,
+    selectTab: (id) => store.setActiveTab(id),
+    tabOfPane: (paneId) => store.state.tabs.find((t) => findLeafNode(t.root, paneId))?.id,
+  });
 
   // True while OS files are being dragged over the window — drives the hint
   // that says what a release will do.
@@ -929,6 +938,13 @@ export default function App() {
         onReorder={(source, target, before) =>
           store.moveTab(source, target, before)
         }
+        onMerge={(source, target) => {
+          // Read before the merge: afterwards it is the target's active pane.
+          const focusAfter = store.state.tabs.find((t) => t.id === source)?.activePaneId;
+          store.mergeTab(source, target);
+          if (focusAfter) requestAnimationFrame(() => focusPaneReliably(focusAfter));
+        }}
+        activePaneTitle={(id) => store.activePaneTitle(id)}
         onTearOff={(id) => void tearOff("tab", id)}
         onContextMenu={(id, e) => {
           const at = { x: e.clientX, y: e.clientY };
@@ -1054,6 +1070,8 @@ export default function App() {
       </div>
       {/* The one right-click menu, and the picker its items open. */}
       <ContextMenuHost />
+      {/* "Pane moved to … · Undo" after a move between tabs. */}
+      <UndoToast />
       {/* The pages of every browser pane in this window, laid over their panes
           (see lib/browser-registry.ts). */}
       <div

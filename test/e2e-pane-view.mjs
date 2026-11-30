@@ -421,6 +421,212 @@ await openTabMenu(reopened[0]);
 await win.click(menuItem("close-right"));
 await sleep(1000);
 check("Close tabs to the right keeps the tabs up to it", (await tabs()).join(",") === reopened[0], (await tabs()).join(","));
+
+// --- Gestures: merge by chip, hold to open a tab, undo -------------------
+// Real pointer drags (Playwright's mouse), since the hold-to-open path depends
+// on the dragged pane unmounting mid-gesture with the button still down.
+const center = async (sel) => {
+  const b = await win.$eval(sel, (e) => e.getBoundingClientRect().toJSON());
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2, box: b };
+};
+const chip = (tabId) => `.tab[data-tab-id="${tabId}"]`;
+const grabPane = async (paneId) => {
+  const { x, y } = await center(`[data-pane-id="${paneId}"] .pane-title`);
+  await win.mouse.move(x, y);
+  await win.mouse.down();
+  await win.mouse.move(x + 20, y + 20, { steps: 4 });
+};
+const grabTab = async (tabId) => {
+  const { x, y } = await center(chip(tabId));
+  await win.mouse.move(x, y);
+  await win.mouse.down();
+  await win.mouse.move(x + 8, y, { steps: 3 });
+};
+const toastText = () => win.$eval(".undo-toast-message", (e) => e.textContent).catch(() => "");
+const clickUndo = async () => {
+  await win.click(".undo-toast-action");
+  await sleep(1200);
+};
+const newTab = async () => {
+  await win.keyboard.press("Control+Shift+T");
+  await sleep(1500);
+  return activeTab();
+};
+const tabOf = async (paneId) => {
+  for (const t of await tabs()) {
+    await win.click(chip(t));
+    await sleep(200);
+    if ((await tabPanes()).includes(paneId)) return t;
+  }
+  return null;
+};
+
+// Two single-pane tabs, X and Y, next to the one left over from above.
+const tabX = await newTab();
+const [x1] = await tabPanes();
+const tabY = await newTab();
+const [y1] = await tabPanes();
+const y1Pid = await shellPid(y1);
+await win.click(chip(tabX));
+await sleep(300);
+const x1Pid = await shellPid(x1);
+
+// A chip dropped on a chip's end still reorders.
+let order = await tabs();
+await grabTab(tabX);
+{
+  const { box } = await center(chip(tabY));
+  await win.mouse.move(box.x + box.width - 3, box.y + box.height / 2, { steps: 6 });
+  await sleep(150);
+  const state = await win.$eval(chip(tabY), (e) => ({
+    indicator: !!e.querySelector(".tab-drop-indicator.after"),
+    merge: e.classList.contains("drop-tab"),
+  }));
+  check("a chip over another chip's end shows the reorder line, not the merge", state.indicator && !state.merge, JSON.stringify(state));
+}
+await win.mouse.up();
+await sleep(600);
+let strip = await tabs();
+check(
+  "releasing on a chip's end reorders",
+  strip.indexOf(tabX) === strip.indexOf(tabY) + 1 && strip.length === order.length,
+  `${order.join(",")} → ${strip.join(",")}`
+);
+
+// Released on the middle, it merges.
+const orderBeforeMerge = await tabs();
+await grabTab(tabX);
+{
+  const { x, y } = await center(chip(tabY));
+  await win.mouse.move(x, y, { steps: 6 });
+  await sleep(150);
+  const state = await win.$eval(chip(tabY), (e) => ({
+    indicator: !!e.querySelector(".tab-drop-indicator"),
+    merge: e.classList.contains("drop-tab"),
+  }));
+  check("a chip over another chip's middle lights it up for a merge", state.merge && !state.indicator, JSON.stringify(state));
+  await shot("12-chip-merge-hover");
+}
+await win.mouse.up();
+await sleep(1200);
+strip = await tabs();
+check("releasing on a chip's middle merges the tabs", !strip.includes(tabX) && (await activeTab()) === tabY, strip.join(","));
+check("the merged tab holds both panes", (await tabPanes()).sort().join(",") === [x1, y1].sort().join(","));
+check("a chip merge keeps both shells", (await shellPid(x1)) === x1Pid && (await shellPid(y1)) === y1Pid);
+check("a merge offers an undo", (await toastText()) === "Tabs merged", await toastText());
+await shot("13-undo-toast");
+await clickUndo();
+strip = await tabs();
+check("undo brings the merged tab back in its slot", strip.join(",") === orderBeforeMerge.join(","), `${orderBeforeMerge.join(",")} → ${strip.join(",")}`);
+await win.click(chip(tabX));
+await sleep(300);
+check("undo puts the pane back in its own tab", (await tabPanes()).join(",") === x1);
+check("undo after a merge keeps the shell", (await shellPid(x1)) === x1Pid);
+await win.click(chip(tabY));
+await sleep(300);
+check("the target tab is as it was before the merge", (await tabPanes()).join(",") === y1);
+
+// X gets a second pane: x1 | x2.
+await win.click(chip(tabX));
+await sleep(300);
+await win.click(`[data-pane-id="${x1}"] .pane-content`, { force: true });
+await win.keyboard.press("Control+Shift+Enter");
+await sleep(1200);
+const x2 = (await tabPanes()).find((id) => id !== x1);
+const x2Pid = await shellPid(x2);
+
+// Quick release on a chip: beside the target's active pane, on the right. The
+// hint under the chip says so while it is hovered.
+await grabPane(x2);
+{
+  const { x, y } = await center(chip(tabY));
+  await win.mouse.move(x, y, { steps: 5 });
+  await sleep(120);
+  const hint = await win.$eval(".tab-drop-hint", (e) => e.textContent).catch(() => "");
+  check("hovering a chip with a pane says where it goes", hint.startsWith("Goes right of "), hint);
+  await shot("14-pane-hint");
+}
+await win.mouse.up();
+await sleep(1200);
+check("a quick release lands the pane in that tab", (await activeTab()) === tabY && (await tabPanes()).includes(x2));
+{
+  const [rx, ry] = [await rect(x2), await rect(y1)];
+  check("…to the right of the active pane", rx.left >= ry.left + ry.width - 2, `x2.left=${rx.left} y1.right=${ry.left + ry.width}`);
+}
+check("a quick release keeps the shell", (await shellPid(x2)) === x2Pid);
+check("a move offers an undo naming the tab", (await toastText()).startsWith("Pane moved to "), await toastText());
+await clickUndo();
+check("undo after a move takes the pane back", (await tabPanes()).join(",") !== "" && (await tabOf(x2)) === tabX);
+await win.click(chip(tabX));
+await sleep(300);
+{
+  const [r1, r2] = [await rect(x1), await rect(x2)];
+  check("…into the layout it left", r2.left >= r1.left + r1.width - 2 && Math.abs(r1.top - r2.top) < 2, `x1=${JSON.stringify(r1)} x2=${JSON.stringify(r2)}`);
+}
+check("undo after a move keeps the shell", (await shellPid(x2)) === x2Pid);
+
+// Held on the chip, the tab opens mid-drag and the drop picks the edge.
+await grabPane(x2);
+{
+  const { x, y } = await center(chip(tabY));
+  await win.mouse.move(x, y, { steps: 5 });
+  await sleep(900);
+  check("holding a pane on a chip opens that tab", (await activeTab()) === tabY);
+  check("the hint is gone once the tab is open", !(await win.$(".tab-drop-hint")));
+  const ry = await rect(y1);
+  // Inner top of y1: past the workspace's outer strip, in the top zone.
+  await win.mouse.move(ry.left + ry.width / 2, ry.top + ry.height * 0.18, { steps: 8 });
+  await sleep(150);
+  await shot("15-hold-then-edge");
+}
+await win.mouse.up();
+await sleep(1200);
+check("the pane dropped after a hold lands in the opened tab", (await activeTab()) === tabY && (await tabPanes()).includes(x2));
+{
+  const [rx, ry] = [await rect(x2), await rect(y1)];
+  check("…at the edge it was dropped on", rx.top < ry.top && Math.abs(rx.left - ry.left) < 2, `x2=${JSON.stringify(rx)} y1=${JSON.stringify(ry)}`);
+}
+check("a drop after a hold keeps the shell", (await shellPid(x2)) === x2Pid);
+await win.click(chip(tabX));
+await sleep(300);
+check("the tab it came from keeps the rest", (await tabPanes()).join(",") === x1);
+
+// Escape after a hold goes back to the tab the drag started in, moving nothing.
+await grabPane(x1);
+{
+  const { x, y } = await center(chip(tabY));
+  await win.mouse.move(x, y, { steps: 5 });
+  await sleep(900);
+  check("(hold opened the other tab)", (await activeTab()) === tabY);
+  await win.keyboard.press("Escape");
+  await sleep(300);
+}
+await win.mouse.up();
+await sleep(600);
+check("Escape after a hold returns to the original tab", (await activeTab()) === tabX);
+check("…and moves nothing", (await tabPanes()).join(",") === x1 && (await tabs()).includes(tabX));
+
+// Undo once a pane it would move back has been closed: refused, nothing lost.
+await win.click(chip(tabY));
+await sleep(300);
+const yPanesBefore = (await tabPanes()).slice().sort().join(",");
+await win.click(chip(tabX));
+await sleep(300);
+await openPaneMenu(x1);
+await win.click(menuItem("move-to-tab"));
+await sleep(300);
+await win.click(`.picker-item[data-option="${tabY}"]`);
+await sleep(1200);
+check("(menu move offers an undo)", (await toastText()).startsWith("Pane moved to "), await toastText());
+await win.click(btn(x1, "Close pane"));
+await sleep(800);
+check("undo is disabled once a pane it needs is gone", await win.$eval(".undo-toast-action", (e) => e.disabled).catch(() => false));
+const tabsBeforeUndo = (await tabs()).join(",");
+await win.click(".undo-toast-action", { force: true }).catch(() => {});
+await sleep(800);
+check("undo after the pane closed changes nothing", (await tabs()).join(",") === tabsBeforeUndo && (await tabPanes()).slice().sort().join(",") === yPanesBefore, `${(await tabPanes()).join(",")} vs ${yPanesBefore}`);
+check("the app still responds after a refused undo", (await shellPid(y1)) === y1Pid);
+
 try { fs.unlinkSync(pidFile); } catch {}
 
 await app.close();

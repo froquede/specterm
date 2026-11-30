@@ -30,6 +30,72 @@ export const [dropTabId, setDropTabId] = createSignal<string | null>(null);
 // two gestures for one intent.
 export const [dropNewTab, setDropNewTab] = createSignal(false);
 
+// --- Holding a dragged pane over a chip opens that tab -------------------------
+// A quick release on a chip drops the pane beside that tab's active pane, which
+// is rarely the exact spot. Held still on the chip for HOVER_SWITCH_MS, the tab
+// comes to the front instead, mid-drag, and its panes' drop zones take over: the
+// release then picks the edge, through the same drop path as any in-tab move
+// (tabs.movePane, which accepts a source from another tab).
+//
+// The pane being dragged lives in a tab that is now hidden, so its component
+// unmounts mid-gesture. That is why the drag listens on the window rather than
+// on its title bar (Pane.tsx), and why this state is kept here, not in it.
+//
+// Switching tabs is the host's business, so the host hands over the three
+// things this needs (App.tsx).
+
+export const HOVER_SWITCH_MS = 500;
+
+interface PaneDragHost {
+  activeTabId: () => string;
+  selectTab: (tabId: string) => void;
+  tabOfPane: (paneId: string) => string | undefined;
+}
+
+let host: PaneDragHost | null = null;
+export function setPaneDragHost(h: PaneDragHost) {
+  host = h;
+}
+
+let hoverTabId: string | null = null;
+let hoverTimer: number | undefined;
+// The tab that was in front when the drag started, once a hold has switched
+// away from it. A drag that ends in nothing puts it back: the user didn't ask
+// to change tabs, only to look.
+let originTabId: string | null = null;
+
+/** The chip under a dragged pane, or null off the chips. Call on every move. */
+export function hoverChipDuringPaneDrag(tabId: string | null) {
+  if (tabId === hoverTabId) return;
+  window.clearTimeout(hoverTimer);
+  hoverTabId = tabId;
+  if (!tabId || !host || tabId === host.activeTabId()) return;
+  hoverTimer = window.setTimeout(() => {
+    if (!host || hoverTabId !== tabId) return;
+    originTabId ??= host.activeTabId();
+    host.selectTab(tabId);
+  }, HOVER_SWITCH_MS);
+}
+
+/** Whether a release on this chip would be a no-op: it is the pane's own tab. */
+export function isOwnTabOfDraggedPane(paneId: string, tabId: string) {
+  return host?.tabOfPane(paneId) === tabId;
+}
+
+/**
+ * The pane drag is over. `cancelled` — Escape, or a release on nothing — goes
+ * back to the tab the drag started in, if a hold switched away from it.
+ */
+export function endPaneDragTabs(cancelled: boolean) {
+  window.clearTimeout(hoverTimer);
+  hoverTabId = null;
+  const origin = originTabId;
+  originTabId = null;
+  if (cancelled && origin && host && host.activeTabId() !== origin) {
+    host.selectTab(origin);
+  }
+}
+
 // Edge thresholds: the central 40% box is "center" (swap); otherwise the
 // nearest border decides the split side.
 export function computeDropEdge(

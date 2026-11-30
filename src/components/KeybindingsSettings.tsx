@@ -305,7 +305,7 @@ export default function KeybindingsSettings(): JSX.Element {
                           custom: row.overridden,
                         }}
                         aria-label={`${row.spec.label ?? row.spec.id}: ${
-                          row.chord ? formatChord(row.chord) : "off"
+                          row.chord ? formatChord(row.chord) : row.overridden ? "off" : "not set"
                         }. Activate to record a new shortcut.`}
                         onClick={() => beginRecording(row.spec.id)}
                         onBlur={() => {
@@ -316,7 +316,14 @@ export default function KeybindingsSettings(): JSX.Element {
                           ? "Press keys…"
                           : row.chord
                             ? formatChord(row.chord)
-                            : "Off"}
+                            : // No chord and no override: the row shipped
+                              // without one (`unbound`). "Off" is kept for a
+                              // chord the user switched off, so the two read
+                              // apart — one is a choice someone made, the
+                              // other is an invitation to pick a key.
+                              row.overridden
+                              ? "Off"
+                              : "Not set"}
                       </button>
                     </div>
                     <Show when={row.conflictsWith.length > 0}>

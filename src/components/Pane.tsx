@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { PaneType, PaneId } from "../types";
 import type { DropEdge } from "../lib/split-tree";
@@ -25,6 +25,9 @@ import {
   setDropNewTab,
   computeDropEdge,
   isRootEdgeDrop,
+  hoverChipDuringPaneDrag,
+  isOwnTabOfDraggedPane,
+  endPaneDragTabs,
 } from "../stores/pane-drag";
 import { tearingOff, trackTearOff, endTearOff } from "../stores/tear-off";
 import {
@@ -140,6 +143,13 @@ export default function Pane(props: PaneProps) {
   // Pointer-driven drag from the title-bar. We don't preventDefault so the
   // compatibility mousedown still bubbles to the pane root and focuses it;
   // the bar is user-select:none in CSS so no text selection starts.
+  //
+  // The gesture listens on the window, not on the bar, and reads its handlers
+  // once, here: holding the pane over another tab's chip brings that tab to the
+  // front (stores/pane-drag.ts), which unmounts this pane — bar, listeners and
+  // all — while the button is still down. The pointer capture still helps
+  // while the bar exists; the browser drops it when the bar goes away, and the
+  // window listeners carry on from there.
   function onBarPointerDown(e: PointerEvent) {
     // A right press opens the menu; it must not also pick the pane up, or the
     // release that follows would be read as a drop.
@@ -148,6 +158,7 @@ export default function Pane(props: PaneProps) {
     const bar = e.currentTarget as HTMLElement;
     bar.setPointerCapture(e.pointerId);
     setDraggingPaneId(paneId);
+    const { onDrop, onDropToTab, onDropToNewTab, onTearOff } = props;
 
     function onMove(ev: PointerEvent) {
       // Dragged clear of the window: nothing in here can be a drop target any
@@ -157,6 +168,7 @@ export default function Pane(props: PaneProps) {
         setDropTarget(null);
         setDropTabId(null);
         setDropNewTab(false);
+        hoverChipDuringPaneDrag(null);
         return;
       }
       // Overlays are pointer-events:none, so this resolves to the pane under
@@ -166,6 +178,7 @@ export default function Pane(props: PaneProps) {
       // over pane-edge targeting, so clear the pane drop indicator too.
       const tabEl = el?.closest<HTMLElement>("[data-tab-id]");
       const overTabId = tabEl?.getAttribute("data-tab-id");
+      hoverChipDuringPaneDrag(overTabId ?? null);
       if (overTabId) {
         setDropTarget(null);
         setDropNewTab(false);
@@ -200,43 +213,55 @@ export default function Pane(props: PaneProps) {
       setDropTarget({ paneId: targetId, edge, root: atRoot });
     }
 
+    function finish() {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+      window.removeEventListener("keydown", onKey, true);
+      setDraggingPaneId(null);
+      setDropTarget(null);
+      setDropTabId(null);
+      setDropNewTab(false);
+      endTearOff();
+    }
+
     function onUp() {
-      bar.removeEventListener("pointermove", onMove);
-      bar.removeEventListener("pointerup", onUp);
-      bar.removeEventListener("pointercancel", onUp);
       const dt = dropTarget();
       const tabId = dropTabId();
       const newTab = dropNewTab();
       const tearOff = tearingOff();
-      setDraggingPaneId(null);
-      setDropTarget(null);
-      setDropTabId(null);
-      setDropNewTab(false);
-      endTearOff();
-      if (tearOff) props.onTearOff?.(paneId);
-      else if (tabId) props.onDropToTab?.(paneId, tabId);
-      else if (newTab) props.onDropToNewTab?.(paneId);
-      else if (dt) props.onDrop?.(paneId, dt.paneId, dt.edge, dt.root);
+      finish();
+      // Released on the chip of the tab the pane is still in — reachable once
+      // a hold has switched away from it — is a drop back where it came from:
+      // nothing moves, and the tab it came from comes back to the front.
+      const ownTab = !!tabId && isOwnTabOfDraggedPane(paneId, tabId);
+      const dropped = tearOff || (!!tabId && !ownTab) || newTab || !!dt;
+      endPaneDragTabs(!dropped);
+      if (tearOff) onTearOff?.(paneId);
+      else if (tabId && !ownTab) onDropToTab?.(paneId, tabId);
+      else if (newTab) onDropToNewTab?.(paneId);
+      else if (dt) onDrop?.(paneId, dt.paneId, dt.edge, dt.root);
     }
 
-    bar.addEventListener("pointermove", onMove);
-    bar.addEventListener("pointerup", onUp);
-    bar.addEventListener("pointercancel", onUp);
+    function onCancel() {
+      finish();
+      endPaneDragTabs(true);
+    }
+
+    // Escape calls the drag off, wherever the pointer is. Taken on the way
+    // down so the focused terminal never sees it.
+    function onKey(ev: KeyboardEvent) {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      onCancel();
+    }
+
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+    window.addEventListener("keydown", onKey, true);
   }
-
-  // If this pane unmounts mid-drag (e.g. its PTY exits and closePane removes
-  // it), the captured title-bar element is gone so pointerup/onUp never fire.
-  // Clear the shared drag state here so the remaining panes don't stay stuck in
-  // the dimmed drag/drop-overlay state.
-  onCleanup(() => {
-    if (draggingPaneId() === paneId) {
-      setDraggingPaneId(null);
-      setDropTarget(null);
-      setDropTabId(null);
-      setDropNewTab(false);
-      endTearOff();
-    }
-  });
 
   // A memo, so it only notifies when the answer changes: `props.tabId` is read
   // through the tab object, which every focus change replaces, and a plain
