@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.40.1 — 2026-11-30
+
+### Fixed
+- **A label link shows where it goes before you click it.** Hovering an OSC 8
+  link whose row shows a label ("the docs") rather than the URL shows the URL,
+  now that xterm's confirm no longer stands between the click and the browser.
+- **A `file://` link with a stray `%` works.** `file:///tmp/100%` copies and
+  opens as the path it names instead of the click doing nothing.
+
 ## 0.40.0 — 2026-11-30
 
 ### Added
