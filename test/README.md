@@ -35,6 +35,12 @@ asserting on observable behavior.
   does not, so the check can only pass if that path actually ran; with identical
   text in both it would go green over dead code.
 
+- **`e2e-ask-claude.mjs`** — Ask Claude from the terminal and pane menus, Fork
+  Claude session, and the private context file. Runs under a sandboxed `HOME`
+  with a stand-in `claude` on `PATH` that logs its directory and arguments, so
+  no real Claude Code runs. `ask-context.mjs` unit-tests the context file
+  writer (`electron/ask-context.cjs`) directly.
+
 - **`e2e-links.mjs`** — click-to-copy for paths and URLs in output, and the
   modifier-click that opens them. The matching is a pure function tested in
   `path-links.mjs`, and stitching a wrapped line back together is tested in

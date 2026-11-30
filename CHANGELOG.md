@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.39.0 — 2026-11-30
+
+### Added
+- **Right-click menus on tabs and panes.** Everything you could only do by
+  dragging now has a menu, with each item's shortcut beside it.
+  - A tab's chip: Rename, Merge into tab…, Split panes into tabs, Move to new
+    window, Close other tabs, Close tabs to the right, Close. Tabs closed in bulk
+    come back one by one with Reopen closed tab, each in its old place.
+  - A pane's title bar: Move to tab…, Move to new tab, Move to new window, Focus,
+    Collapse, Hide, Ask Claude about this pane, Close.
+  - "Move to tab…" and "Merge into tab…" open a short list of your tabs; type to
+    filter, Enter to pick. Both are also in Settings → Keybindings, with no key
+    set by default.
+- **Merge a tab into another, layout and all.** Drop a tab's chip on the middle
+  of another chip (its ends still reorder), or use the menu. The merged tab's
+  panes arrive side by side with the ones already there, arranged as they were,
+  and every program keeps running. Split panes into tabs does the reverse.
+- **Hold a dragged pane over a tab to open it.** After half a second the tab
+  comes forward and you drop the pane exactly where you want it in there. A
+  quick drop on the chip still puts it to the right of that tab's active pane,
+  as the hint over the chip says. Escape cancels the drag and takes you back.
+- **Undo moves.** Moving a pane to another tab, merging tabs and splitting a tab
+  show an Undo for a few seconds, which puts the layout back with the same
+  programs in it.
+- **Ask Claude from any terminal.** Right-click a terminal for Copy, Paste,
+  Find and two new items: Ask Claude about selection and Ask Claude about this
+  pane. Either opens Claude Code in a pane beside, in the same directory, with
+  the text handed over in a private file (readable only by you, removed after
+  a day). Settings → Sessions chooses whether it opens beside or in a new tab.
+  When the program in the terminal uses the mouse (tmux, vim, htop), the right
+  click stays the program's; hold Shift for the menu.
+- **Fork a Claude session.** A pane running Claude Code has Fork Claude session
+  in its menu, once Specterm has recognized the session (Settings → Sessions →
+  Resumable sessions not off): the same conversation in a pane beside, continuing on its own
+  (`claude --resume <id> --fork-session`).
+- **Plugin API 1.5.** `api.askClaude` opens Claude with a prompt and any amount
+  of text as context, and `api.openTerminal` takes `placement` (tab or split).
+
+### Changed
+- Settings → Keybindings says "Not set" for an action that comes without a key,
+  and "Off" only for one you switched off.
+- A right press on a pane's title bar opens its menu instead of starting a drag.
+
 ## 0.38.1 — 2026-11-19
 
 ### Fixed
