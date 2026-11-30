@@ -33,6 +33,15 @@ const metrics = async () =>
     return { x: screen.x, y: screen.y, cw: cell.width, ch: cell.height };
   });
 
+async function hoverCell(col, row) {
+  const m = await metrics();
+  await win.mouse.move(m.x + m.cw * (col + 0.5), m.y + m.ch * (row + 0.5));
+  await new Promise((r) => setTimeout(r, 400));
+}
+
+const hoverTip = () =>
+  win.evaluate(() => document.querySelector(".link-hover-tip")?.textContent ?? null);
+
 async function clickCell(col, row) {
   const m = await metrics();
   await win.mouse.move(m.x + m.cw * (col + 0.5), m.y + m.ch * (row + 0.5));
@@ -211,6 +220,10 @@ await win.keyboard.type(
 );
 await win.keyboard.press("Enter");
 await new Promise((r) => setTimeout(r, 1200));
+// Without the confirm, hovering is where a label link says where it goes.
+await win.mouse.move(0, 0);
+await hoverCell(2, 0);
+check("osc8 label hover names its url", (await hoverTip()) === "https://example.com/osc-label", await hoverTip());
 await clickCell(2, 0);
 check("osc8 label click copies its url", (await clip()) === "https://example.com/osc-label", await clip());
 
@@ -219,8 +232,21 @@ await win.keyboard.type(
 );
 await win.keyboard.press("Enter");
 await new Promise((r) => setTimeout(r, 1200));
+await win.mouse.move(0, 0);
+await hoverCell(5, 0);
+check("osc8 link showing its own url raises no tip", (await hoverTip()) === null, await hoverTip());
 await clickCell(5, 0);
 check("osc8 url click copies", (await clip()) === "https://example.com/osc-same", await clip());
+
+// A stray `%` in a file:// link is not an escape: the path copies as printed
+// instead of the click dying in decodeURIComponent.
+await win.keyboard.type(
+  `clear; printf '\\033]8;;file:///tmp/100%%\\033\\\\progress\\033]8;;\\033\\\\\\n'`
+);
+await win.keyboard.press("Enter");
+await new Promise((r) => setTimeout(r, 1200));
+await clickCell(2, 0);
+check("osc8 file link with a stray % copies its path", (await clip()) === "/tmp/100%", await clip());
 check("no confirm dialog for osc8 links", dialogs === 0, `dialogs=${dialogs}`);
 
 // The shapes a TUI draws: a frame rule hard against the path, an agent's file

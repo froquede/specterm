@@ -2199,6 +2199,37 @@ body.resizing-sidebar .xterm {
   transform: translate(-50%, 8px);
 }
 
+/* Where a hovered OSC 8 label link goes (lib/terminal-links): the row shows
+   "the docs", this shows the URL a click would act on. Same box as the flash,
+   but it holds still while the pointer is on the link, and the URL is cut at
+   its end so the host stays readable. */
+.link-hover-tip {
+  position: fixed;
+  z-index: 400;
+  transform: translate(-50%, calc(-100% - 8px));
+  max-width: 60vw;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-chrome);
+  color: var(--fg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.link-hover-tip.is-visible {
+  opacity: 1;
+}
+.link-hover-tip.is-below {
+  transform: translate(-50%, 8px);
+}
+
 /* Hover underline for a clickable path or URL in terminal output
    (lib/terminal-links). Drawn as boxes over the screen rather than by the
    renderer: the WebGL renderer owns its canvas, and a soft-wrapped path needs

@@ -46,7 +46,7 @@
 // lib/link-target.ts; both stay DOM-free so the guessing can be tested
 // directly.
 
-import type { ILinkHandler, Terminal } from "@xterm/xterm";
+import type { IBufferRange, ILinkHandler, Terminal } from "@xterm/xterm";
 import { lineSuffixOf, opensInSpecterm, resolveMatchedPath } from "./path-links";
 import { targetAt, type HoverTarget } from "./link-target";
 import { homeDir, locatePath, type LocateContext } from "./path-locate";
@@ -280,15 +280,24 @@ export function installLinkLayer(
   // An OSC 8 hyperlink whose row shows a label rather than the URL is
   // something only xterm knows is there, so its click arrives here — with the
   // URL — and is routed the same way a matched link is.
+  //
+  // xterm's default handler asked before opening; this one doesn't, so a
+  // label link names where it goes while hovered instead. Ctrl/⌘+click on
+  // "the docs" must not open a URL nobody was shown.
   term.options.linkHandler = {
     // file:// links are let through to be treated as the path they name;
     // routeClick decides what may be opened.
     allowNonHttpProtocols: true,
     activate: (event, uri) => {
+      hideLinkTip();
       if (handledThisTask) return;
       const hit = oscTarget(uri);
       if (hit) routeClick(event, hit, opts);
     },
+    hover: (event, uri, range) => {
+      if (linkLabel(term, range).trim() !== uri) showLinkTip(event, uri);
+    },
+    leave: () => hideLinkTip(),
   };
 
   // Capture phase, so these run before the selection bridge decides what to do
@@ -314,6 +323,7 @@ export function installLinkLayer(
     clearTimeout(timer);
     clearTimeout(handledTimer);
     term.options.linkHandler = INERT_LINK_HANDLER;
+    hideLinkTip();
     overlay.remove();
     screen.style.cursor = "";
   };
@@ -385,7 +395,13 @@ function oscTarget(uri: string): HoverTarget | null {
     return null;
   }
   if (url.host && url.host !== "localhost") return null;
-  let p = decodeURIComponent(url.pathname);
+  let p: string;
+  try {
+    p = decodeURIComponent(url.pathname);
+  } catch {
+    // A stray `%` (`file:///tmp/100%`) is not an escape; the path is as printed.
+    p = url.pathname;
+  }
   if (os === "windows") {
     // `/C:/Users/x` → `C:\Users\x`
     p = p.replace(/^\/([A-Za-z]:)/, "$1").replace(/\//g, "\\");
@@ -520,6 +536,55 @@ async function existingPath(
     return null;
   }
   return { resolved, isDirectory: stat.isDirectory };
+}
+
+/** The text an OSC 8 link's cells show, row by row. */
+function linkLabel(term: Terminal, range: IBufferRange): string {
+  const buffer = term.buffer.active;
+  let text = "";
+  for (let y = range.start.y; y <= range.end.y; y++) {
+    const line = buffer.getLine(y - 1);
+    if (!line) continue;
+    const from = y === range.start.y ? range.start.x - 1 : 0;
+    const to = y === range.end.y ? range.end.x : undefined;
+    text += line.translateToString(true, from, to);
+  }
+  return text;
+}
+
+// Where a hovered OSC 8 label link goes. Like the flash, it lives on <body> at
+// the pointer so the pane's clipping can't cut it, and it shows the whole URI
+// (ellipsised at the end, so the host is always visible): it is the only place
+// the real target is shown before a click acts on it.
+let linkTip: HTMLElement | null = null;
+
+function showLinkTip(event: MouseEvent, uri: string): void {
+  hideLinkTip();
+  const el = document.createElement("div");
+  el.className = "link-hover-tip";
+  el.textContent = uri;
+  el.style.left = `${event.clientX}px`;
+  el.style.top = `${event.clientY}px`;
+  document.body.appendChild(el);
+  linkTip = el;
+  const rect = el.getBoundingClientRect();
+  const half = rect.width / 2;
+  el.style.left = `${Math.min(
+    Math.max(event.clientX, half + FLASH_EDGE_GAP_PX),
+    Math.max(half + FLASH_EDGE_GAP_PX, window.innerWidth - half - FLASH_EDGE_GAP_PX)
+  )}px`;
+  // Same rule as the flash: no room above the pointer inside the pane, hang below.
+  const paneTop =
+    (event.target instanceof Element
+      ? event.target.closest(".xterm")?.getBoundingClientRect().top
+      : undefined) ?? 0;
+  if (event.clientY - rect.height - FLASH_GAP_PX < paneTop) el.classList.add("is-below");
+  requestAnimationFrame(() => el.classList.add("is-visible"));
+}
+
+function hideLinkTip(): void {
+  linkTip?.remove();
+  linkTip = null;
 }
 
 // The flash — what tells you the click landed, and what it did. It lives on
