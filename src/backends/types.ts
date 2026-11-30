@@ -453,7 +453,10 @@ export interface Backend {
   // host remembers the answer for the dropTransfer that follows, so a cursor
   // that keeps moving during the handover can't change the destination
   // underneath a decision already made on it.
-  beginTransfer(): Promise<{ toWindow: boolean }>;
+  //
+  // `newWindow` skips the question: the move comes from a menu, not a drag, so
+  // the cursor is not a destination and the tab always gets a window of its own.
+  beginTransfer(opts?: { newWindow?: boolean }): Promise<{ toWindow: boolean }>;
   // Land a torn-off tab wherever the cursor released it: into another Specterm
   // window if one is under it, otherwise into a new window of its own. The host
   // decides, since only it can see the real cursor and every window's bounds.

@@ -8,7 +8,8 @@ import {
   onMount,
   onCleanup,
 } from "solid-js";
-import { Portal } from "solid-js/web";
+import { ContextMenu } from "./ContextMenu";
+import type { MenuEntry } from "../stores/context-menu";
 import {
   IconX,
   IconStar,
@@ -261,16 +262,12 @@ export default function FileTree(props: FileTreeProps) {
     activateEntry(entry, isAccelClick(e) ? "tab" : "split");
   }
 
-  // Right-click a row: select it and open the context menu at the pointer,
-  // clamped so it never spills past the bottom/right window edge.
+  // Right-click a row: select it and open the context menu at the pointer.
+  // The menu keeps itself inside the window (components/ContextMenu.tsx).
   function openMenu(entry: DirEntry, index: number, e: MouseEvent) {
     e.preventDefault();
     setSelectedIndex(index);
-    const MENU_W = 220;
-    const MENU_H = 250;
-    const x = Math.max(4, Math.min(e.clientX, window.innerWidth - MENU_W));
-    const y = Math.max(4, Math.min(e.clientY, window.innerHeight - MENU_H));
-    setMenu({ x, y, entry });
+    setMenu({ x: e.clientX, y: e.clientY, entry });
   }
 
   const closeMenu = () => setMenu(null);
@@ -356,24 +353,43 @@ export default function FileTree(props: FileTreeProps) {
     return null;
   });
 
-  // While the menu is open, dismiss it on any outside interaction: a click or
-  // right-click elsewhere, scrolling the list, resizing, or Escape. Listeners
-  // are attached only while open and torn down on close/unmount.
+  // Scrolling the list moves the row out from under an open menu, so it closes
+  // the menu too. Every other way out (Escape, a click elsewhere, the window
+  // losing focus or resizing) is the shared menu's own.
   createEffect(() => {
     if (!menu()) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeMenu();
-    };
     const onScroll = () => closeMenu();
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("resize", onScroll, true);
     listEl?.addEventListener("scroll", onScroll, true);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("resize", onScroll, true);
-      listEl?.removeEventListener("scroll", onScroll, true);
-    });
+    onCleanup(() => listEl?.removeEventListener("scroll", onScroll, true));
   });
+
+  // The row menu's items. Folders get favorites and whatever plugins offer for
+  // a folder (the Vault's "Open as vault").
+  function menuItems(entry: DirEntry): MenuEntry[] {
+    const items: MenuEntry[] = [
+      { id: "reveal", label: revealLabel, run: () => revealEntry(entry) },
+      { id: "cd", label: "Open terminal here", run: () => cdToEntry(entry) },
+      { separator: true },
+      { id: "copy-path", label: "Copy path", run: () => copyEntryPath(entry) },
+      { id: "copy-name", label: "Copy name", run: () => copyEntryName(entry) },
+    ];
+    if (entry.isDirectory) {
+      items.push(
+        { separator: true },
+        {
+          id: "favorite",
+          label: isFav(entry.path) ? "Remove from favorites" : "Add to favorites",
+          run: () => toggleEntryFavorite(entry),
+        },
+        ...folderMenuActions(entry.path).map((item) => ({
+          id: `plugin:${item.action.pluginId}:${item.action.id}`,
+          label: item.title,
+          run: () => runFolderAction(item.action.run, entry),
+        }))
+      );
+    }
+    return items;
+  }
 
   // The search box holding a path (see parsePathQuery) — null for a plain
   // name filter or a "fav-N" command.
@@ -830,82 +846,19 @@ export default function FileTree(props: FileTreeProps) {
           </Show>
         </div>
 
-        {/* Right-click context menu. Portalled to <body> so it escapes the
-            sidebar's overflow clipping and can sit anywhere over the window. A
-            full-viewport backdrop swallows the next click/right-click to
-            dismiss it (and blocks it from reaching whatever is underneath). */}
-        <Show when={menu()}>
+        {/* Right-click context menu: the shared one, under the class names
+            this menu has always had, which tests and plugins' tests find it by. */}
+        <Show when={menu()} keyed>
           {(m) => (
-            <Portal>
-              <div
-                class="file-tree-menu-backdrop"
-                onClick={closeMenu}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  closeMenu();
-                }}
-              >
-                <div
-                  class="file-tree-context-menu"
-                  style={{ left: `${m().x}px`, top: `${m().y}px` }}
-                  onClick={(e) => e.stopPropagation()}
-                  onContextMenu={(e) => e.stopPropagation()}
-                >
-                  <button
-                    class="file-tree-menu-item"
-                    data-action="reveal"
-                    onClick={() => revealEntry(m().entry)}
-                  >
-                    {revealLabel}
-                  </button>
-                  <button
-                    class="file-tree-menu-item"
-                    data-action="cd"
-                    onClick={() => cdToEntry(m().entry)}
-                  >
-                    Open terminal here
-                  </button>
-                  <div class="file-tree-menu-sep" />
-                  <button
-                    class="file-tree-menu-item"
-                    data-action="copy-path"
-                    onClick={() => copyEntryPath(m().entry)}
-                  >
-                    Copy path
-                  </button>
-                  <button
-                    class="file-tree-menu-item"
-                    data-action="copy-name"
-                    onClick={() => copyEntryName(m().entry)}
-                  >
-                    Copy name
-                  </button>
-                  <Show when={m().entry.isDirectory}>
-                    <div class="file-tree-menu-sep" />
-                    <button
-                      class="file-tree-menu-item"
-                      data-action="favorite"
-                      onClick={() => toggleEntryFavorite(m().entry)}
-                    >
-                      {isFav(m().entry.path)
-                        ? "Remove from favorites"
-                        : "Add to favorites"}
-                    </button>
-                    <For each={folderMenuActions(m().entry.path)}>
-                      {(item) => (
-                        <button
-                          class="file-tree-menu-item"
-                          data-action={`plugin:${item.action.pluginId}:${item.action.id}`}
-                          onClick={() => runFolderAction(item.action.run, m().entry)}
-                        >
-                          {item.title}
-                        </button>
-                      )}
-                    </For>
-                  </Show>
-                </div>
-              </div>
-            </Portal>
+            <ContextMenu
+              x={m.x}
+              y={m.y}
+              items={menuItems(m.entry)}
+              label={m.entry.name}
+              class="file-tree-context-menu"
+              itemClass="file-tree-menu-item"
+              onClose={closeMenu}
+            />
           )}
         </Show>
       </div>

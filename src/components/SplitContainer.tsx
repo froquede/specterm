@@ -26,6 +26,7 @@ interface SplitContainerProps {
   onDropPaneToTab?: (sourceId: PaneId, tabId: string) => void;
   onDropPaneToNewTab?: (sourceId: PaneId) => void;
   onTearOffPane?: (sourceId: PaneId) => void;
+  onPaneContextMenu?: (paneId: PaneId, e: MouseEvent) => void;
   onTitle?: (paneId: PaneId, title: string) => void;
   onClosePane?: (id: PaneId) => void;
   // The pane's process exited, as opposed to the user closing it.
@@ -83,6 +84,7 @@ export default function SplitContainer(props: SplitContainerProps) {
                     onDropToTab={props.onDropPaneToTab}
                     onDropToNewTab={props.onDropPaneToNewTab}
                     onTearOff={props.onTearOffPane}
+                    onContextMenu={props.onPaneContextMenu}
                   />
                 )}
               </Show>
@@ -159,6 +161,7 @@ export default function SplitContainer(props: SplitContainerProps) {
                 onDropPaneToTab={props.onDropPaneToTab}
                 onDropPaneToNewTab={props.onDropPaneToNewTab}
                 onTearOffPane={props.onTearOffPane}
+                onPaneContextMenu={props.onPaneContextMenu}
                 onTitle={props.onTitle}
                 onClosePane={props.onClosePane}
                 onPaneExit={props.onPaneExit}
@@ -204,6 +207,7 @@ export default function SplitContainer(props: SplitContainerProps) {
                 onDropPaneToTab={props.onDropPaneToTab}
                 onDropPaneToNewTab={props.onDropPaneToNewTab}
                 onTearOffPane={props.onTearOffPane}
+                onPaneContextMenu={props.onPaneContextMenu}
                 onTitle={props.onTitle}
                 onClosePane={props.onClosePane}
                 onPaneExit={props.onPaneExit}

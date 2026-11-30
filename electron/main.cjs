@@ -2829,10 +2829,15 @@ ipcMain.on("drag-end", () => clearDragTarget());
 // tab's screens takes a few frames and the cursor does not stand still: reading
 // the cursor again in "drop-transfer" could answer differently from what the
 // renderer was told, and the renderer has already acted on the first answer.
-ipcMain.handle("begin-transfer", (event) => {
+//
+// A move asked for from a menu ("Move to new window") passes `newWindow`: there
+// was no drag, the cursor is over the source window, and another window lying
+// underneath it must not take the tab. It gets a window of its own, opened
+// where the cursor is.
+ipcMain.handle("begin-transfer", (event, opts) => {
   const source = windowOf(event);
   const point = screen.getCursorScreenPoint();
-  const target = windowAtPoint(point, source);
+  const target = opts?.newWindow ? null : windowAtPoint(point, source);
   pendingDrops.set(event.sender.id, { target, point });
   // The drag is over — whatever was lit up has served its purpose, and the
   // destination is about to be told about the tab itself.

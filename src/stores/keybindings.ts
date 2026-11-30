@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 import { os, type OS } from "../lib/platform";
 import {
   chordMatchesEvent,
+  formatChord,
   isBareModifierChord,
   type Chord,
 } from "../lib/chord";
@@ -27,6 +28,11 @@ export interface BindingSpec extends Chord {
   allowInInput?: boolean;
   enabled?: () => boolean;
   byOS?: Partial<Record<OS, Chord>>;
+  // Ships without a chord: the action is in the panel, and in whatever menu
+  // shows it, for anyone who wants to give it one. For actions worth a row in
+  // Settings → Shortcuts but not worth taking a key from everyone (see
+  // docs/decisao-atalhos.md). `key` is then left empty and never read.
+  unbound?: boolean;
 }
 
 // The registered keymap. Held as specs rather than flattened into resolved
@@ -51,8 +57,12 @@ export function unregisterBindings(ids: ReadonlySet<string>) {
   setKeymapSpecs((prev) => prev.filter((spec) => !ids.has(spec.id)));
 }
 
-/** The chord a row ships with on this OS, before any user override. */
-export function defaultChord(spec: BindingSpec): Chord {
+/**
+ * The chord a row ships with on this OS, before any user override, or null for
+ * a row that ships without one.
+ */
+export function defaultChord(spec: BindingSpec): Chord | null {
+  if (spec.unbound) return null;
   const fromOS = spec.byOS?.[os];
   if (fromOS) return fromOS;
   return {
@@ -114,6 +124,17 @@ function resolvedBindings(): ResolvedBinding[] {
   cachedOverrides = ov;
   cachedBindings = next;
   return next;
+}
+
+/**
+ * What a menu prints beside an action: the chord its keymap row answers to
+ * right now, as the host OS writes it, or null when it has none (unbound,
+ * switched off, or no such row). Reactive, so a rebind shows in an open menu.
+ */
+export function bindingLabel(id: string): string | null {
+  const spec = keymapSpecs().find((s) => s.id === id);
+  const chord = spec ? activeChord(spec) : null;
+  return chord && !isBareModifierChord(chord) ? formatChord(chord) : null;
 }
 
 /** Every chord the keymap answers to right now. Reactive. */

@@ -71,6 +71,8 @@ interface TabBarProps {
   // Released outside the window: hand this tab off to another window (or a new
   // one). See src/stores/tear-off.ts.
   onTearOff: (tabId: string) => void;
+  // Right-click on a chip: the tab's menu (lib/tab-pane-menus.ts).
+  onContextMenu?: (tabId: string, e: MouseEvent) => void;
   settingsOpen: boolean;
 }
 
@@ -501,6 +503,10 @@ export default function TabBar(props: TabBarProps) {
                 }
               }}
               onPointerDown={(e) => onTabPointerDown(e, tab.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                props.onContextMenu?.(tab.id, e);
+              }}
             >
               <Show when={tabAttention(tab)} keyed>
                 {(att) => (

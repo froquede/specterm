@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { forgetPane } from "./pane-view";
+import { clearZoom, forgetPane, isCollapsed, toggleCollapsed } from "./pane-view";
 import { nanoid } from "nanoid";
 import type {
   AppState,
@@ -1312,6 +1312,139 @@ export function useTabStore() {
         activeTabId: tab.id,
         tabHistory: pushMru(s.tabHistory, s.activeTabId || null),
       }));
+    },
+
+    // Fold a whole tab into another one, layout and all. The source's tree goes
+    // in as one block beside the target's, under a new side-by-side split at the
+    // root, so whatever arrangement it had inside survives untouched — the
+    // three-drags-and-rebuild-it-by-hand this replaces lost exactly that. Leaf
+    // ids are kept, so every terminal rides along through the remount as it
+    // does in movePaneToTab, and the source tab is gone afterwards.
+    //
+    // Focus lands on the pane that was focused in the source: that is what the
+    // user just moved, as with a single pane. The target keeps its name, unless
+    // only the source was renamed by hand — then the name someone chose wins
+    // over one a shell set.
+    mergeTab(sourceTabId: TabId, targetTabId: TabId) {
+      const s = state();
+      const srcIdx = s.tabs.findIndex((t) => t.id === sourceTabId);
+      const tgtIdx = s.tabs.findIndex((t) => t.id === targetTabId);
+      if (srcIdx === -1 || tgtIdx === -1 || srcIdx === tgtIdx) return;
+
+      const src = s.tabs[srcIdx];
+      const tgt = s.tabs[tgtIdx];
+      const root: SplitNode = {
+        type: "split",
+        id: nanoid(8),
+        direction: "h",
+        first: tgt.root,
+        second: src.root,
+        ratio: 0.5,
+      };
+      const takeSourceTitle = src.manualTitle && !tgt.manualTitle;
+      const merged = focusPaneInTab(
+        {
+          ...tgt,
+          root,
+          title: takeSourceTitle ? src.title : tgt.title,
+          manualTitle: tgt.manualTitle || src.manualTitle,
+          // The source's own focus order follows the target's, so closing
+          // panes walks back through the arrivals before the panes already here.
+          paneHistory: [...tgt.paneHistory, ...src.paneHistory].slice(
+            0,
+            FOCUS_HISTORY_LIMIT
+          ),
+        },
+        src.activePaneId
+      );
+
+      // A zoom in the target would hide everything that just arrived, and one
+      // in the source names a tab that no longer exists.
+      clearZoom(tgt.id);
+      clearZoom(src.id);
+
+      const tabs = s.tabs
+        .map((t, i) => (i === tgtIdx ? merged : t))
+        .filter((_, i) => i !== srcIdx);
+      const alive = new Set(tabs.map((t) => t.id));
+      update(() => ({
+        ...s,
+        tabs,
+        activeTabId: tgt.id,
+        tabHistory: pushMru(s.tabHistory, s.activeTabId).filter(
+          (id) => id !== tgt.id && alive.has(id)
+        ),
+      }));
+    },
+
+    // The inverse of mergeTab: every pane of a tab becomes a tab of its own,
+    // in the tab's place in the strip and in reading order, each named after
+    // its pane. Leaf ids are kept, so the terminals survive as in
+    // movePaneToNewTab. The pane that had focus becomes the active tab when
+    // the tab being split was the active one.
+    //
+    // No-op on a single-pane tab: it already is what this would make.
+    splitTabIntoTabs(tabId: TabId) {
+      const s = state();
+      const idx = s.tabs.findIndex((t) => t.id === tabId);
+      if (idx === -1) return;
+      const tab = s.tabs[idx];
+      const leaves = collectLeaves(tab.root);
+      if (leaves.length < 2) return;
+
+      const fresh: Tab[] = leaves.map(({ id, pane }) => {
+        const leaf: SplitNode = { type: "leaf", id, pane };
+        return {
+          id: nanoid(8),
+          title: paneTitle(leaf),
+          manualTitle: false,
+          root: leaf,
+          activePaneId: id,
+          paneHistory: [],
+        };
+      });
+      // A pane on its own has no split to fold along, and a fold left standing
+      // would draw it as a bare title bar across the whole tab.
+      for (const leaf of leaves) if (isCollapsed(leaf.id)) toggleCollapsed(leaf.id);
+      clearZoom(tab.id);
+
+      const tabs = [...s.tabs];
+      tabs.splice(idx, 1, ...fresh);
+      const wasActive = s.activeTabId === tabId;
+      const focused = fresh.find((t) => t.activePaneId === tab.activePaneId) ?? fresh[0];
+      update(() => ({
+        ...s,
+        tabs,
+        activeTabId: wasActive ? focused.id : s.activeTabId,
+        tabHistory: s.tabHistory.filter((id) => id !== tabId),
+      }));
+      return fresh.map((t) => t.id);
+    },
+
+    // Close every tab but `tabId`, or only the ones to its right. Each goes
+    // through closeTab, so each lands on the reopen-closed stack and the
+    // reopen shortcut brings them back one by one — which is why neither asks
+    // for confirmation. They are closed from the right end leftwards: each
+    // entry records its index at the moment it closed, and reopening in stack
+    // order then puts every tab back in the slot it had.
+    closeOtherTabs(tabId: TabId) {
+      this.closeTabsWhere(tabId, () => true);
+    },
+
+    closeTabsToRight(tabId: TabId) {
+      this.closeTabsWhere(tabId, (i, keptIdx) => i > keptIdx);
+    },
+
+    closeTabsWhere(tabId: TabId, pick: (index: number, keptIndex: number) => boolean) {
+      const s = state();
+      const keptIdx = s.tabs.findIndex((t) => t.id === tabId);
+      if (keptIdx === -1) return;
+      const doomed = s.tabs
+        .map((t, i) => ({ id: t.id, i }))
+        .filter(({ id, i }) => id !== tabId && pick(i, keptIdx))
+        .reverse();
+      for (const { id } of doomed) this.closeTab(id);
+      this.setActiveTab(tabId);
     },
 
     // Force the orientation of the split that directly contains `paneId`.

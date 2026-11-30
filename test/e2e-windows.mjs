@@ -579,6 +579,57 @@ try {
     );
   }
 
+  // --- "Move to new window" from the tab menu ------------------------------
+  // The same handover as a tear-off, asked for from a menu. Window A still
+  // covers the whole work area under the cursor (see the merge above), so a
+  // menu move started in any *other* window has A right under the pointer — and
+  // must still get a window of its own rather than land in A, because nobody
+  // dropped anything there.
+  {
+    const other = app.windows().find((w) => w !== winA);
+    if (!other) {
+      check("a second window is there for the menu move", false);
+    } else {
+      await other.locator(".xterm-helper-textarea:visible").last().click({ force: true });
+      await other.keyboard.press(NEW_TAB);
+      await other.waitForTimeout(1800);
+      const otherTabs = await tabIds(other);
+      const menuPid = await shellPid(other, "menu");
+      const tabsInA = (await tabIds(winA)).length;
+      const winsBeforeMenu = new Set(app.windows());
+
+      await other.locator(`[data-tab-id="${otherTabs.at(-1)}"]`).click({ button: "right" });
+      await other.waitForTimeout(300);
+      check(
+        "right-click on a tab chip opens its menu",
+        await other.locator(".context-menu").isVisible()
+      );
+      await other.locator('.context-menu-item[data-action="new-window"]').click();
+      await other.waitForTimeout(3000);
+
+      const fresh = app.windows().find((w) => !winsBeforeMenu.has(w));
+      check(
+        "Move to new window opens a window for the tab",
+        !!fresh && (await tabIds(other)).length === otherTabs.length - 1,
+        `new window=${!!fresh} tabs ${otherTabs.length} → ${(await tabIds(other)).length}`
+      );
+      check(
+        "a window under the cursor doesn't take the tab",
+        (await tabIds(winA)).length === tabsInA,
+        `A tabs ${tabsInA} → ${(await tabIds(winA)).length}`
+      );
+      if (fresh) {
+        await fresh.waitForSelector(".xterm-helper-textarea", { timeout: 15000 });
+        await fresh.waitForTimeout(1000);
+        check(
+          "the tab moved by the menu kept its shell",
+          (await shellPid(fresh, "menu2")) === menuPid,
+          `pid=${menuPid}`
+        );
+      }
+    }
+  }
+
   // --- closing the last pane closes its window -----------------------------
   // A window down to one tab holding one pane has nothing left to show once that
   // pane goes, so the user's close gestures (⌘W, the tab's X, ⌘⇧W) take the

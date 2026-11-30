@@ -230,6 +230,199 @@ await win.click(btn(browserId, "Show pane content"));
 await sleep(600);
 check("showing it brings the page back", (await visiblePages()) === 1);
 server.close();
+
+// --- Tab and pane menus --------------------------------------------------
+// Right-click a pane's title bar or a tab chip for the moves that used to be
+// drag-only. Identity across a move is checked the way the window suite does
+// it: the pane's shell writes its PID to a file before and after, and a
+// rebuilt terminal would report a new one.
+const pidFile = path.join(os.tmpdir(), `specterm_paneview_pid_${process.pid}.txt`);
+const shellPid = async (paneId) => {
+  try { fs.unlinkSync(pidFile); } catch {}
+  await typeIn(paneId, `printf "%s" "$$" > ${pidFile}`);
+  for (let i = 0; i < 40; i++) {
+    const v = fs.existsSync(pidFile) ? fs.readFileSync(pidFile, "utf8").trim() : "";
+    if (v) return v;
+    await sleep(100);
+  }
+  return "";
+};
+// Panes of the tab on screen. Not `panes()`: a browser page lives in a layer
+// outside the pane tree and carries its pane's id too.
+const tabPanes = () => win.$$eval(".pane[data-pane-id]", (els) => els.map((e) => e.getAttribute("data-pane-id")));
+const tabs = () => win.$$eval(".tab[data-tab-id]", (els) => els.map((e) => e.getAttribute("data-tab-id")));
+const activeTab = () => win.$eval(".tab.active", (e) => e.getAttribute("data-tab-id"));
+const menuOpen = async () => !!(await win.$(".context-menu"));
+const rect = (paneId) => win.$eval(`[data-pane-id="${paneId}"]`, (e) => e.getBoundingClientRect().toJSON());
+const menuItem = (action) => `.context-menu-item[data-action="${action}"]`;
+const openPaneMenu = async (paneId) => {
+  await win.click(`[data-pane-id="${paneId}"] .pane-title`, { button: "right" });
+  await sleep(200);
+};
+const openTabMenu = async (tabId) => {
+  await win.click(`.tab[data-tab-id="${tabId}"]`, { button: "right" });
+  await sleep(200);
+};
+
+// A fresh tab, split side by side: p1 | p2.
+// Back to the first tab first: the browser tab's page holds the keyboard, and
+// shortcuts typed into it never reach the app.
+const homeTab = (await tabs())[0];
+await win.click(`.tab[data-tab-id="${homeTab}"]`);
+await sleep(400);
+await win.click(`[data-pane-id="${a}"] .pane-content`, { force: true });
+await win.keyboard.press("Control+Shift+T");
+await sleep(1500);
+const srcTab = await activeTab();
+const [p1] = await tabPanes();
+await win.click(`[data-pane-id="${p1}"] .pane-content`, { force: true });
+await win.keyboard.press("Control+Shift+Enter");
+await sleep(1200);
+const p2 = (await tabPanes()).find((id) => id !== p1);
+const p2Pid = await shellPid(p2);
+
+await openPaneMenu(p2);
+check("right-click on a pane title bar opens its menu", await menuOpen());
+check(
+  "the pane menu shows the items it is meant to",
+  (await win.$$eval(".context-menu-item", (els) => els.map((e) => e.getAttribute("data-action")))).join(",") ===
+    "move-to-tab,move-to-new-tab,new-window,focus,collapse,hide,close"
+);
+const zoomChord = await win.$eval(`${menuItem("focus")} .context-menu-shortcut`, (e) => e.textContent).catch(() => "");
+check("a menu item prints the shortcut its action has", zoomChord === "Ctrl+Alt+Enter", zoomChord);
+await shot("9-pane-menu");
+await win.keyboard.press("Escape");
+await sleep(200);
+check("Escape closes the menu", !(await menuOpen()));
+await openPaneMenu(p2);
+await win.mouse.click(5, 300);
+await sleep(200);
+check("a click elsewhere closes the menu", !(await menuOpen()));
+
+// Move to tab… from the keyboard: the first item, then the picker.
+await openPaneMenu(p2);
+await win.keyboard.press("ArrowDown");
+await win.keyboard.press("Enter");
+await sleep(300);
+check("Move to tab… opens the tab picker", !!(await win.$(".picker")));
+const options = await win.$$eval(".picker-item", (els) => els.map((e) => e.getAttribute("data-option")));
+check(
+  "the picker lists every other tab",
+  options.length === (await tabs()).length - 1 && !options.includes(srcTab),
+  options.join(",")
+);
+await win.keyboard.type("zzz-no-such-tab");
+await sleep(150);
+check("typing filters the picker", (await win.$$(".picker-item")).length === 0 && !!(await win.$(".picker-empty")));
+await win.fill(".picker-input", "");
+await sleep(150);
+await shot("10-picker");
+// The first option is the home tab (options follow the strip's order).
+await win.keyboard.press("Enter");
+await sleep(1200);
+check("the pane lands in the picked tab, which comes to the front", (await activeTab()) === homeTab);
+check("the moved pane is in the picked tab", (await tabPanes()).includes(p2));
+check("the moved pane kept its shell", (await shellPid(p2)) === p2Pid, p2Pid);
+await win.click(`.tab[data-tab-id="${srcTab}"]`);
+await sleep(600);
+check("the source tab keeps the rest", (await tabPanes()).join(",") === p1);
+
+// A single-pane tab can't be split into tabs.
+await openTabMenu(srcTab);
+check("Split panes into tabs is off for a single-pane tab", await win.$eval(menuItem("split-into-tabs"), (e) => e.disabled));
+await win.keyboard.press("Escape");
+await sleep(200);
+
+// Merge keeps the source's layout: p1 over p3, folded in beside the home tab.
+await win.keyboard.press("Control+Shift+s");
+await sleep(1200);
+const p3 = (await tabPanes()).find((id) => id !== p1);
+const p1Pid = await shellPid(p1);
+const share = async () => {
+  const [top, bottom] = [await rect(p1), await rect(p3)];
+  return top.height / (top.height + bottom.height);
+};
+const shareBefore = await share();
+await openTabMenu(srcTab);
+await win.click(menuItem("merge-into"));
+await sleep(300);
+await win.click(`.picker-item[data-option="${homeTab}"]`);
+await sleep(1500);
+const tabsAfterMerge = await tabs();
+check("merging removes the source tab", !tabsAfterMerge.includes(srcTab), tabsAfterMerge.join(","));
+check("the target tab comes to the front", (await activeTab()) === homeTab);
+const merged = await tabPanes();
+check("the target tab holds both merged panes", merged.includes(p1) && merged.includes(p3), merged.join(","));
+const r1 = await rect(p1);
+const r3 = await rect(p3);
+const ra = await rect(a);
+check(
+  "the merged panes keep their stacked layout",
+  Math.abs(r1.left - r3.left) < 2 && Math.abs(r1.width - r3.width) < 2 && r3.top > r1.top &&
+    Math.abs((await share()) - shareBefore) < 0.02,
+  `share ${shareBefore.toFixed(3)} → ${(await share()).toFixed(3)}`
+);
+check("the merged block sits beside the target's panes", r1.left > ra.left + ra.width - 2, `p1.left=${r1.left} a.right=${ra.left + ra.width}`);
+check("a merged pane kept its shell", (await shellPid(p1)) === p1Pid, p1Pid);
+await shot("11-merged");
+
+// Split panes into tabs: one tab per pane, in place, same terminals.
+const homePanes = await tabPanes();
+const tabsBeforeSplit = await tabs();
+const focusedBefore = await active();
+await openTabMenu(homeTab);
+await win.click(menuItem("split-into-tabs"));
+await sleep(1500);
+const tabsAfterSplit = await tabs();
+check(
+  "Split panes into tabs makes one tab per pane",
+  tabsAfterSplit.length === tabsBeforeSplit.length - 1 + homePanes.length,
+  `${tabsBeforeSplit.length} → ${tabsAfterSplit.length} (panes=${homePanes.length})`
+);
+check(
+  "the focused pane's tab is the active one, holding just that pane",
+  (await tabPanes()).join(",") === focusedBefore,
+  `${(await tabPanes()).join(",")} vs ${focusedBefore}`
+);
+let seen = [];
+for (const t of tabsAfterSplit.slice(0, homePanes.length)) {
+  await win.click(`.tab[data-tab-id="${t}"]`);
+  await sleep(250);
+  seen.push(...(await tabPanes()));
+}
+check("every pane got a tab of its own, in reading order, in place", seen.join(",") === homePanes.join(","), `${seen.join(",")} vs ${homePanes.join(",")}`);
+const p2Tab = tabsAfterSplit[seen.indexOf(p2)];
+await win.click(`.tab[data-tab-id="${p2Tab}"]`);
+await sleep(400);
+check("a pane split into its own tab kept its shell", (await shellPid(p2)) === p2Pid);
+
+// Close other tabs, then bring them all back with the reopen shortcut.
+const beforeClose = await tabs();
+const keepIdx = 1;
+const keep = beforeClose[keepIdx];
+await openTabMenu(keep);
+await win.click(menuItem("close-others"));
+await sleep(1000);
+check("Close other tabs leaves just the one", (await tabs()).join(",") === keep, (await tabs()).join(","));
+for (let i = 0; i < beforeClose.length - 1; i++) {
+  await win.keyboard.press("Control+Shift+R");
+  await sleep(500);
+}
+await sleep(800);
+const reopened = await tabs();
+check(
+  "reopen brings every closed tab back, the kept one in its slot",
+  reopened.length === beforeClose.length && reopened[keepIdx] === keep,
+  `${beforeClose.length} → ${reopened.length}, kept at ${reopened.indexOf(keep)}`
+);
+
+// Close tabs to the right of the first.
+await openTabMenu(reopened[0]);
+await win.click(menuItem("close-right"));
+await sleep(1000);
+check("Close tabs to the right keeps the tabs up to it", (await tabs()).join(",") === reopened[0], (await tabs()).join(","));
+try { fs.unlinkSync(pidFile); } catch {}
+
 await app.close();
 try { fs.unlinkSync(sizeFile); } catch {}
 const failed = results.filter((r) => !r).length;

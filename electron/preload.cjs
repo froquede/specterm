@@ -245,7 +245,8 @@ contextBridge.exposeInMainWorld("specterm", {
   // is handed over: `{ toWindow: true }` means the cursor is over another
   // Specterm window, which is the only case in which giving away this window's
   // last tab makes sense.
-  beginTransfer: () => ipcRenderer.invoke("begin-transfer"),
+  // `{ newWindow: true }` (a menu's "Move to new window") always answers false.
+  beginTransfer: (opts) => ipcRenderer.invoke("begin-transfer", opts),
 
   // Hand a serialized tab to wherever the cursor let go: another Specterm
   // window if one is under it, otherwise a new window of its own.

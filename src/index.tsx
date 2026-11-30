@@ -10,6 +10,7 @@ import "./styles/text.css";
 import "./styles/image.css";
 import "./styles/browser.css";
 import "./styles/file-tree.css";
+import "./styles/context-menu.css";
 
 // Platform hook for OS-specific styling (e.g. macOS traffic-light spacing).
 if (isMac) {

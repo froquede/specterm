@@ -51,6 +51,20 @@ export function toggleZoom(tabId: TabId, paneId: PaneId) {
   }
 }
 
+/**
+ * Put a tab's layout back, if one of its panes was zoomed. For tree changes
+ * that bring panes in from elsewhere (merging a tab): a zoom left standing
+ * would hide every pane that just arrived behind the one that was zoomed.
+ */
+export function clearZoom(tabId: TabId) {
+  if (!(tabId in zoomed())) return;
+  setZoomed((prev) => {
+    const next = { ...prev };
+    delete next[tabId];
+    return next;
+  });
+}
+
 export function isCollapsed(paneId: PaneId): boolean {
   return collapsed().has(paneId);
 }

@@ -72,6 +72,8 @@ interface PaneProps {
   // Released outside the window: hand this pane off to another window (or a new
   // one), where it lands as a tab of its own.
   onTearOff?: (sourceId: PaneId) => void;
+  // Right-click on the title bar: the pane's menu (lib/tab-pane-menus.ts).
+  onContextMenu?: (paneId: PaneId, e: MouseEvent) => void;
 }
 
 export default function Pane(props: PaneProps) {
@@ -139,6 +141,9 @@ export default function Pane(props: PaneProps) {
   // compatibility mousedown still bubbles to the pane root and focuses it;
   // the bar is user-select:none in CSS so no text selection starts.
   function onBarPointerDown(e: PointerEvent) {
+    // A right press opens the menu; it must not also pick the pane up, or the
+    // release that follows would be read as a drop.
+    if (e.button === 2) return;
     barDownAt = { x: e.clientX, y: e.clientY };
     const bar = e.currentTarget as HTMLElement;
     bar.setPointerCapture(e.pointerId);
@@ -315,6 +320,10 @@ export default function Pane(props: PaneProps) {
               : "Drag to move / swap pane"
         }
         onPointerDown={onBarPointerDown}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          props.onContextMenu?.(paneId, e);
+        }}
         // Same as the focus button: the pane takes the workspace and a second
         // double-click puts the layout back as it was (zoom leaves the split
         // ratios alone, see stores/pane-view.ts). The view buttons stop the

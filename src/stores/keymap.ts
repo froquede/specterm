@@ -29,6 +29,11 @@ import {
 } from "../lib/pty";
 import { searchPaneId, openSearch, closeSearch } from "./terminal-search";
 import { getBackend } from "../backends";
+import {
+  pickTabForPane,
+  pickTabToMerge,
+  type TabPaneMenuContext,
+} from "../lib/tab-pane-menus";
 
 // Keystroke that makes Claude Code read an image straight from the OS clipboard
 // and drop it inline: Alt+V (ESC v) on Windows/Linux, Ctrl+V (0x16) on macOS —
@@ -87,6 +92,9 @@ export interface KeymapContext {
   focusActivePane: () => void;
   // Open/close the settings sidebar.
   toggleSettings: () => void;
+  // What the tab and pane menus act through, for the rows that reach the same
+  // actions from the keyboard.
+  menus: TabPaneMenuContext;
 }
 
 const newTerminal = () =>
@@ -112,6 +120,7 @@ export function createKeymap({
   store,
   focusActivePane,
   toggleSettings,
+  menus,
 }: KeymapContext): BindingSpec[] {
   // Move the selection one tab along, wrapping at both ends. Shared by the
   // ⌘⇧[ / ⌘⇧] pair and by Ctrl+Tab, which are two chords for the same move.
@@ -278,6 +287,35 @@ export function createKeymap({
       run: () => store.startRenameTab(),
     },
 
+    // Moving panes and tabs around without the mouse. They are the tab and pane
+    // menus' actions, reachable from the keyboard, and ship without a chord:
+    // no free key is obvious for any of them, and the decision on record is
+    // not to add new default combinations (docs/decisao-atalhos.md). They are
+    // in Settings → Shortcuts for whoever wants one. The two "…" rows open the
+    // same tab picker the menus do, for the active pane or tab.
+    {
+      id: "tab.mergeInto",
+      key: "",
+      unbound: true,
+      label: "Merge tab into another tab…",
+      run: () => {
+        const tab = store.activeTab;
+        if (tab && store.state.tabs.length > 1) pickTabToMerge(menus, tab.id);
+      },
+    },
+    {
+      id: "tab.splitIntoTabs",
+      key: "",
+      unbound: true,
+      label: "Split panes into tabs",
+      run: () => {
+        const tab = store.activeTab;
+        if (!tab) return;
+        store.splitTabIntoTabs(tab.id);
+        menus.focusPane(tab.activePaneId);
+      },
+    },
+
     // Splits — ⌘D adds a stacked pane ("v" = column), ⌘⇧D a side-by-side one
     // ("h" = row). (Inverted vs Ghostty, where ⌘D splits to the right.)
     {
@@ -369,6 +407,28 @@ export function createKeymap({
       run: () => {
         const tab = store.activeTab;
         if (tab) toggleHidden(tab.activePaneId);
+      },
+    },
+    {
+      id: "pane.moveToTab",
+      key: "",
+      unbound: true,
+      label: "Move pane to tab…",
+      run: () => {
+        const tab = store.activeTab;
+        if (tab && store.state.tabs.length > 1) pickTabForPane(menus, tab.activePaneId);
+      },
+    },
+    {
+      id: "pane.moveToNewTab",
+      key: "",
+      unbound: true,
+      label: "Move pane to new tab",
+      run: () => {
+        const paneId = store.activeTab?.activePaneId;
+        if (!paneId) return;
+        store.movePaneToNewTab(paneId);
+        menus.focusPane(paneId);
       },
     },
 

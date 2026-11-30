@@ -194,7 +194,8 @@ export default function KeybindingsSettings(): JSX.Element {
       }
 
       const spec = keymapSpecs().find((s) => s.id === id);
-      if (spec && chordsEqual(chord, defaultChord(spec))) {
+      const shipped = spec ? defaultChord(spec) : null;
+      if (shipped && chordsEqual(chord, shipped)) {
         // Recording a row's own default is how you undo an override without
         // hunting for the Reset link.
         clearOverride(id);

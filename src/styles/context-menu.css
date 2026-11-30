@@ -1,0 +1,159 @@
+/* The shared right-click menu and the picker its items open (components/
+   ContextMenu.tsx). Same card as the file tree's menu used to draw, so every
+   menu in the app looks like one family. */
+
+.context-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.context-menu {
+  position: fixed;
+  min-width: 200px;
+  max-width: min(360px, calc(100vw - 8px));
+  padding: 4px;
+  background: var(--bg-chrome);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Hover and the keyboard highlight are one state: the pointer entering an item
+   moves the highlight there, so the two can never point at different rows. */
+.context-menu-item.active {
+  background: var(--bg-hover);
+}
+
+.context-menu-item:disabled {
+  color: var(--fg-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.context-menu-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-menu-shortcut {
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.context-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.picker {
+  position: fixed;
+  width: min(360px, calc(100vw - 32px));
+  padding: 6px;
+  background: var(--bg-chrome);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Opened from the keyboard, with no pointer to anchor to: where a command
+   palette would be. */
+.picker-centered {
+  left: 50%;
+  top: 15vh;
+  transform: translateX(-50%);
+}
+
+.picker-title {
+  padding: 2px 4px 0;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.picker-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.picker-input:focus {
+  border-color: var(--accent);
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.picker-item {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.picker-item.active {
+  background: var(--bg-hover);
+}
+
+.picker-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-detail {
+  color: var(--fg-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.picker-empty {
+  padding: 6px 8px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}

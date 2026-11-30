@@ -60,6 +60,9 @@ import { collectLeaves, findPane } from "./lib/split-tree";
 import { isCollapsed, toggleCollapsed, zoomedPane, toggleZoom } from "./stores/pane-view";
 import { initWindowChrome } from "./stores/window-chrome";
 import TabBar from "./components/TabBar";
+import { ContextMenuHost } from "./components/ContextMenu";
+import { openContextMenu } from "./stores/context-menu";
+import { paneMenu, tabMenu, type TabPaneMenuContext } from "./lib/tab-pane-menus";
 import TitleStrip from "./components/TitleStrip";
 import SplitContainer from "./components/SplitContainer";
 import FileTree from "./components/FileTree";
@@ -421,9 +424,17 @@ export default function App() {
   // and leave an empty one behind), but dropping it onto another window is a
   // merge — the gesture that puts a torn-off window back where it came from —
   // and that leaves this window with nothing left to show, so it closes.
-  async function tearOff(kind: "tab" | "pane", id: string) {
+  //
+  // `newWindow` is the menu's "Move to new window": no drag, so the cursor is
+  // over this window and says nothing about where the tab is headed — and if
+  // another window happens to lie underneath, it must not swallow the tab.
+  async function tearOff(
+    kind: "tab" | "pane",
+    id: string,
+    opts: { newWindow?: boolean } = {}
+  ) {
     const backend = await getBackend();
-    const { toWindow } = await backend.beginTransfer();
+    const { toWindow } = await backend.beginTransfer({ newWindow: opts.newWindow });
     const transfer =
       kind === "tab"
         ? await store.takeTab(id, { allowLast: toWindow })
@@ -432,6 +443,13 @@ export default function App() {
     await backend.dropTransfer(transfer);
     if (store.state.tabs.length === 0) await backend.closeWindow();
   }
+
+  // What the tab and pane menus (and their keymap rows) act through.
+  const menuContext: TabPaneMenuContext = {
+    store,
+    moveToNewWindow: (kind, id) => void tearOff(kind, id, { newWindow: true }),
+    focusPane: (paneId) => requestAnimationFrame(() => focusPaneReliably(paneId)),
+  };
 
   // Move keyboard focus back into the active tab's terminal (or, if that pane
   // isn't a terminal, just drop focus from wherever it is — e.g. the filter).
@@ -488,6 +506,7 @@ export default function App() {
         store,
         focusActivePane,
         toggleSettings,
+        menus: menuContext,
       })
     );
 
@@ -911,6 +930,10 @@ export default function App() {
           store.moveTab(source, target, before)
         }
         onTearOff={(id) => void tearOff("tab", id)}
+        onContextMenu={(id, e) => {
+          const at = { x: e.clientX, y: e.clientY };
+          openContextMenu({ ...at, label: "Tab", items: tabMenu(menuContext, id, at) });
+        }}
         settingsOpen={settingsOpen()}
         sidebarView={store.state.sidebarView}
         onTogglePluginView={togglePluginView}
@@ -986,6 +1009,14 @@ export default function App() {
                   requestAnimationFrame(() => focusPaneReliably(sourceId));
                 }}
                 onTearOffPane={(sourceId) => void tearOff("pane", sourceId)}
+                onPaneContextMenu={(paneId, e) => {
+                  const at = { x: e.clientX, y: e.clientY };
+                  openContextMenu({
+                    ...at,
+                    label: "Pane",
+                    items: paneMenu(menuContext, paneId, at),
+                  });
+                }}
                 onTitle={(paneId, title) => store.updatePaneTitle(paneId, title)}
                 onClosePane={(id) => store.closePane(id, { closeWindowIfLast: true })}
                 onPaneExit={(id) => store.closePane(id)}
@@ -1021,6 +1052,8 @@ export default function App() {
           </Show>
         </div>
       </div>
+      {/* The one right-click menu, and the picker its items open. */}
+      <ContextMenuHost />
       {/* The pages of every browser pane in this window, laid over their panes
           (see lib/browser-registry.ts). */}
       <div

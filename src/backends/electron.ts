@@ -91,7 +91,7 @@ interface SpectermAPI {
   detachedSessionCount(): Promise<number>;
   writeScreens(screens: Record<string, string> | null): void;
   readScreens(): Promise<Record<string, string>>;
-  beginTransfer(): Promise<{ toWindow: boolean }>;
+  beginTransfer(opts?: { newWindow?: boolean }): Promise<{ toWindow: boolean }>;
   dragHover(): void;
   dragEnd(): void;
   onDragOver(cb: (over: boolean) => void): () => void;
@@ -325,8 +325,8 @@ export class ElectronBackend implements Backend {
     return this.api.quitApp();
   }
 
-  async beginTransfer(): Promise<{ toWindow: boolean }> {
-    return this.api.beginTransfer();
+  async beginTransfer(opts?: { newWindow?: boolean }): Promise<{ toWindow: boolean }> {
+    return this.api.beginTransfer(opts);
   }
 
   async dropTransfer(tab: TransferTab): Promise<void> {
