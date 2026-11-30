@@ -207,8 +207,9 @@ try {
     `${(await panes()).length} panes, ${(await tabs()).length} tabs, ${calls().length} calls`
   );
   check(
-    "it runs in the source pane's directory with one prompt argument",
-    sel && sel.cwd === workDir && sel.args.length === 1,
+    "it runs in the source pane's directory: the prompt, then --add-dir for the context directory",
+    sel && sel.cwd === workDir && sel.args.length === 3 && sel.args[1] === "--add-dir" &&
+      sel.args[2] === path.dirname(contextPath(sel.args[0]) ?? ""),
     JSON.stringify(sel)
   );
   const selFile = contextPath(sel?.args[0]);

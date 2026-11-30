@@ -103,6 +103,7 @@ export async function askClaude(opts: AskClaudeOptions): Promise<boolean> {
       : activePaneId();
 
   let full = prompt;
+  let dir = "";
   if (typeof opts.context === "string" && opts.context) {
     let file: string;
     try {
@@ -113,15 +114,23 @@ export async function askClaude(opts: AskClaudeOptions): Promise<boolean> {
       return false;
     }
     full = `Read ${file}: ${prompt}`;
+    dir = file.slice(0, file.lastIndexOf("/"));
   }
   // A temp directory with a quote or a non-ASCII letter in its path (a
   // Windows user name, say) makes the path itself unsafe; that is refused like
   // any other prompt. The file is left for the startup cleanup, a day on.
-  const command = claudeCommand(full);
-  if (!command) {
+  const base = claudeCommand(full);
+  if (!base || (dir && !shellSafe(dir))) {
     refuse(UNSAFE);
     return false;
   }
+  // The context file sits in the temp directory, outside the directory claude
+  // starts in, and Claude Code won't read outside its working directories
+  // without asking: every Ask would stop on a permission prompt for the very
+  // file it was handed. --add-dir grants the context directory, which holds
+  // nothing but this user's own context files. It goes after the prompt
+  // because it takes a list and would swallow anything following it.
+  const command = dir ? `${base} --add-dir "${dir}"` : base;
   if (!openTerminal) return false;
   const cwd =
     typeof opts.cwd === "string" && opts.cwd ? opts.cwd : source ? getTerminalCwd(source) : "";

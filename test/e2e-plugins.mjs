@@ -490,7 +490,8 @@ try {
     const file = /^Read (\S+?): Look into this alert$/.exec(call?.args[0] ?? "")?.[1];
     check(
       "askClaude with placement tab opens a tab and runs claude in the cwd given",
-      ok === true && ran && (await tabs()) === tabsBefore + 1 && call.cwd === dir && call.args.length === 1,
+      ok === true && ran && (await tabs()) === tabsBefore + 1 && call.cwd === dir &&
+        call.args.length === 3 && call.args[1] === "--add-dir" && call.args[2] === path.dirname(file ?? ""),
       JSON.stringify(call)
     );
     check(
