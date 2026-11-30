@@ -85,6 +85,15 @@ export const SESSION_RESTORE_MODES = ["off", "type", "run"] as const;
 export type SessionRestoreMode = (typeof SESSION_RESTORE_MODES)[number];
 export const SESSION_RESTORE_MODE_DEFAULT: SessionRestoreMode = "type";
 
+// --- Ask Claude ------------------------------------------------------------
+// Where "Ask Claude" opens its terminal (lib/ask-claude.ts) when the caller
+// doesn't say: beside the pane it was asked about, so the answer and the
+// output it explains are on screen together, or in a new tab. The menus never
+// say; a plugin may.
+export const ASK_CLAUDE_PLACEMENTS = ["split", "tab"] as const;
+export type AskPlacement = (typeof ASK_CLAUDE_PLACEMENTS)[number];
+export const ASK_CLAUDE_PLACEMENT_DEFAULT: AskPlacement = "split";
+
 // --- Claude attention ------------------------------------------------------
 // Whether a pane that has stopped and is waiting on you gets flagged (see
 // stores/attention.ts), and how that's found out:
@@ -193,6 +202,7 @@ interface Persisted {
   backgroundSessions: boolean;
   customTitleBar: boolean;
   claudeAttentionMode: ClaudeAttentionMode;
+  askClaudePlacement: AskPlacement;
   desktopNotifications: boolean;
   clockEnabled: boolean;
   clockFormat: string;
@@ -217,6 +227,7 @@ const DEFAULTS: Persisted = {
   customTitleBar: true,
   sessionRestoreMode: SESSION_RESTORE_MODE_DEFAULT,
   claudeAttentionMode: CLAUDE_ATTENTION_MODE_DEFAULT,
+  askClaudePlacement: ASK_CLAUDE_PLACEMENT_DEFAULT,
   desktopNotifications: DESKTOP_NOTIFICATIONS_DEFAULT,
   clockEnabled: false,
   clockFormat: CLOCK_FORMAT_DEFAULT,
@@ -298,6 +309,9 @@ function load(): Persisted {
       )
         ? p.claudeAttentionMode
         : DEFAULTS.claudeAttentionMode,
+      askClaudePlacement: ASK_CLAUDE_PLACEMENTS.includes(p.askClaudePlacement)
+        ? p.askClaudePlacement
+        : DEFAULTS.askClaudePlacement,
       desktopNotifications:
         typeof p.desktopNotifications === "boolean"
           ? p.desktopNotifications
@@ -361,6 +375,8 @@ const [sessionRestoreMode, setSessionRestoreModeSignal] =
   createSignal<SessionRestoreMode>(initial.sessionRestoreMode);
 const [claudeAttentionMode, setClaudeAttentionModeSignal] =
   createSignal<ClaudeAttentionMode>(initial.claudeAttentionMode);
+const [askClaudePlacement, setAskClaudePlacementSignal] =
+  createSignal<AskPlacement>(initial.askClaudePlacement);
 const [desktopNotifications, setDesktopNotificationsSignal] = createSignal(
   initial.desktopNotifications
 );
@@ -386,6 +402,7 @@ export {
   customTitleBar,
   sessionRestoreMode,
   claudeAttentionMode,
+  askClaudePlacement,
   desktopNotifications,
   clockEnabled,
   clockFormat,
@@ -445,6 +462,7 @@ function persist() {
         customTitleBar: customTitleBar(),
         sessionRestoreMode: sessionRestoreMode(),
         claudeAttentionMode: claudeAttentionMode(),
+        askClaudePlacement: askClaudePlacement(),
         desktopNotifications: desktopNotifications(),
         clockEnabled: clockEnabled(),
         clockFormat: clockFormat(),
@@ -572,6 +590,7 @@ function reloadFromStorage() {
   pushBackgroundSessions();
   setSessionRestoreModeSignal(p.sessionRestoreMode);
   setClaudeAttentionModeSignal(p.claudeAttentionMode);
+  setAskClaudePlacementSignal(p.askClaudePlacement);
   setDesktopNotificationsSignal(p.desktopNotifications);
   setClockEnabledSignal(p.clockEnabled);
   setClockFormatSignal(p.clockFormat);
@@ -681,6 +700,13 @@ export function setClockOffline(v: boolean) {
 export function setClaudeAttentionMode(v: ClaudeAttentionMode) {
   setClaudeAttentionModeSignal(
     CLAUDE_ATTENTION_MODES.includes(v) ? v : CLAUDE_ATTENTION_MODE_DEFAULT
+  );
+  persist();
+}
+
+export function setAskClaudePlacement(v: AskPlacement) {
+  setAskClaudePlacementSignal(
+    ASK_CLAUDE_PLACEMENTS.includes(v) ? v : ASK_CLAUDE_PLACEMENT_DEFAULT
   );
   persist();
 }

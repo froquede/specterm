@@ -84,6 +84,11 @@ export function isRunning(descendants: ProcessInfo[]): boolean {
   return descendants.some(isClaude);
 }
 
+/** The interactive Claude Code process among a pane's processes, if any. */
+export function claudeProcess(descendants: ProcessInfo[]): ProcessInfo | undefined {
+  return descendants.find(isClaude);
+}
+
 /**
  * How Claude Code names the directory holding a project's transcripts: the
  * absolute path with every character that isn't a letter or a digit turned

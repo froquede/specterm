@@ -153,6 +153,8 @@ contextBridge.exposeInMainWorld("specterm", {
   writeTextFile: (path, content) =>
     ipcRenderer.invoke("write-text-file", path, content),
 
+  writeAskContext: (text) => ipcRenderer.invoke("write-ask-context", text),
+
   readDir: (path) => ipcRenderer.invoke("read-dir", path),
 
   readDirStats: (path) => ipcRenderer.invoke("read-dir-stats", path),

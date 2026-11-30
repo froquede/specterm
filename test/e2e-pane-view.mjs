@@ -286,7 +286,7 @@ check("right-click on a pane title bar opens its menu", await menuOpen());
 check(
   "the pane menu shows the items it is meant to",
   (await win.$$eval(".context-menu-item", (els) => els.map((e) => e.getAttribute("data-action")))).join(",") ===
-    "move-to-tab,move-to-new-tab,new-window,focus,collapse,hide,close"
+    "move-to-tab,move-to-new-tab,new-window,focus,collapse,hide,ask-claude-pane,close"
 );
 const zoomChord = await win.$eval(`${menuItem("focus")} .context-menu-shortcut`, (e) => e.textContent).catch(() => "");
 check("a menu item prints the shortcut its action has", zoomChord === "Ctrl+Alt+Enter", zoomChord);

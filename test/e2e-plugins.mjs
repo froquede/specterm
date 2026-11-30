@@ -86,6 +86,25 @@ const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "specterm-plugins-"));
 const pluginsDir = path.join(userDataDir, "plugins");
 const pidFile = path.join(userDataDir, "plugin-data", "hello", "pid");
 
+// A stand-in `claude` first on PATH, for api.askClaude: it appends its
+// directory and arguments (\x1f-separated) to a log and exits, so no real
+// Claude runs. POSIX only; the askClaude checks are skipped on Windows.
+const WIN = process.platform === "win32";
+const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "specterm-plugins-bin-"));
+const claudeLog = path.join(binDir, "calls.log");
+fs.writeFileSync(
+  path.join(binDir, "claude"),
+  `#!/bin/sh\n{ printf '%s' "$PWD"; for a in "$@"; do printf '\\037%s' "$a"; done; printf '\\n'; } >> "${claudeLog}"\n`,
+  { mode: 0o755 }
+);
+const claudeCalls = () =>
+  fs.existsSync(claudeLog)
+    ? fs.readFileSync(claudeLog, "utf8").split("\n").filter(Boolean).map((l) => {
+        const [cwd, ...args] = l.split("\x1f");
+        return { cwd, args };
+      })
+    : [];
+
 function writePlugin(id, files) {
   for (const [rel, body] of Object.entries(files)) {
     const p = path.join(pluginsDir, id, rel);
@@ -229,7 +248,12 @@ const launch = () =>
   electron.launch(
     launchOptions(root, userDataDir, {
       // The background update check is run on cue below, never by its timer.
-      env: { HOME: fakeHome, USERPROFILE: fakeHome, SPECTERM_PLUGIN_UPDATE_DELAY_MS: "3600000" },
+      env: {
+        HOME: fakeHome,
+        USERPROFILE: fakeHome,
+        SPECTERM_PLUGIN_UPDATE_DELAY_MS: "3600000",
+        ...(WIN ? {} : { SHELL: "/bin/bash", PATH: `${binDir}:${process.env.PATH}` }),
+      },
     })
   );
 
@@ -422,6 +446,75 @@ try {
     check(
       "copyText puts the text on the clipboard",
       (await app.evaluate(({ clipboard }) => clipboard.readText())) === "copied by a plugin"
+    );
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 1.5: askClaude, and openTerminal's placement.
+  check(
+    "the panel API is 1.5 and has askClaude",
+    await win.evaluate(() => window.__helloApi.apiVersion === "1.5" && typeof window.__helloApi.askClaude === "function")
+  );
+  if (WIN) {
+    log("SKIP  askClaude runs — the stand-in claude is a POSIX script");
+  } else {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "specterm-ask-plugin-")));
+    const tabs = () => win.locator(".tab[data-tab-id]").count();
+    const shownPanes = () => win.locator(".pane[data-pane-id]").count();
+
+    // Unsafe prompt: refused, nothing opened, nothing run, nothing written.
+    const tabsBefore = await tabs();
+    const refused = await win.evaluate(() =>
+      window.__helloApi.askClaude({ prompt: 'why "$(touch pwned)"', context: "x", placement: "tab" })
+    );
+    await new Promise((r) => setTimeout(r, 1500));
+    check(
+      "askClaude refuses a prompt the shell could misread: false, no tab, no claude run",
+      refused === false && (await tabs()) === tabsBefore && claudeCalls().length === 0,
+      `returned ${refused}, tabs ${tabsBefore} → ${await tabs()}, ${claudeCalls().length} runs`
+    );
+    check(
+      "and says so",
+      /Ask Claude didn't start/.test((await win.locator(".undo-toast").textContent().catch(() => "")) ?? "")
+    );
+
+    // Context of any shape goes to the file, untouched, never to the shell.
+    const context = 'Disk 97% on "db-1"\n$HOME `uname` \\ !! \'quoted\'\nline 3';
+    const ok = await win.evaluate(
+      ([cwd, context]) =>
+        window.__helloApi.askClaude({ prompt: "Look into this alert", context, cwd, placement: "tab" }),
+      [dir, context]
+    );
+    const ran = await until("claude ran", () => claudeCalls().length === 1);
+    const call = claudeCalls()[0];
+    const file = /^Read (\S+?): Look into this alert$/.exec(call?.args[0] ?? "")?.[1];
+    check(
+      "askClaude with placement tab opens a tab and runs claude in the cwd given",
+      ok === true && ran && (await tabs()) === tabsBefore + 1 && call.cwd === dir && call.args.length === 1,
+      JSON.stringify(call)
+    );
+    check(
+      "the context arrives intact in a 0600 file the prompt names",
+      !!file &&
+        fs.readFileSync(file, "utf8") === context &&
+        (fs.statSync(file).mode & 0o777) === 0o600,
+      file ?? call?.args[0]
+    );
+
+    // placement split, on both calls.
+    const panesBefore = await shownPanes();
+    await win.evaluate(() => window.__helloApi.openTerminal({ command: "true", placement: "split" }));
+    check(
+      "openTerminal with placement split opens beside the active pane",
+      await until("a pane beside", async () => (await shownPanes()) === panesBefore + 1)
+    );
+    await win.evaluate(() => window.__helloApi.askClaude({ prompt: "Say hi" }));
+    check(
+      "askClaude without placement follows the setting (a pane beside by default)",
+      (await until("claude ran again", () => claudeCalls().length === 2)) &&
+        (await shownPanes()) === panesBefore + 2 &&
+        claudeCalls()[1].args.join(" ") === "Say hi",
+      JSON.stringify(claudeCalls()[1])
     );
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -898,7 +991,7 @@ try {
   results.push({ name: "suite ran", pass: false, skipped: false });
 } finally {
   await quit(app);
-  for (const dir of [userDataDir, fakeHome, linkedSource, greetRepo]) {
+  for (const dir of [userDataDir, fakeHome, linkedSource, greetRepo, binDir]) {
     try {
       fs.rmSync(dir, { recursive: true, force: true });
     } catch {}

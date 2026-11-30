@@ -42,6 +42,9 @@ import {
   sessionRestoreMode,
   setSessionRestoreMode,
   type SessionRestoreMode,
+  askClaudePlacement,
+  setAskClaudePlacement,
+  type AskPlacement,
   claudeAttentionMode,
   setClaudeAttentionMode,
   type ClaudeAttentionMode,
@@ -134,6 +137,7 @@ import KeybindingsSettings from "./KeybindingsSettings";
 import PluginsSettings from "./PluginsSettings";
 import SettingsInfo from "./SettingsInfo";
 import { capturing } from "../stores/keybindings";
+import { contextMenu, picker } from "../stores/context-menu";
 
 interface SettingsPanelProps {
   onClose: () => void;
@@ -347,6 +351,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     // recorder is listening for it and closing the panel out from under it
     // would leave the capture armed with nothing on screen to release it.
     if (capturing()) return;
+    // An open menu or picker gets its Escape first; the panel stays.
+    if (contextMenu() || picker()) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -1262,6 +1268,34 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 <option value="off">Ignore them</option>
                 <option value="type">Type the resume command</option>
                 <option value="run">Run the resume command</option>
+              </select>
+            </SelectField>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-row">
+              <span class="settings-label-line">
+                <label class="settings-label" for="ask-claude-placement">
+                  Ask Claude opens in
+                </label>
+                <SettingsInfo about="Ask Claude opens in">
+                  Where "Ask Claude about this pane" and "Ask Claude about
+                  selection" start Claude Code: split beside the pane, or in a
+                  new tab. Plugins that ask may choose for themselves.
+                </SettingsInfo>
+              </span>
+            </div>
+            <SelectField>
+              <select
+                id="ask-claude-placement"
+                class="settings-select"
+                value={askClaudePlacement()}
+                onChange={(e) =>
+                  setAskClaudePlacement(e.currentTarget.value as AskPlacement)
+                }
+              >
+                <option value="split">New pane beside</option>
+                <option value="tab">New tab</option>
               </select>
             </SelectField>
           </div>

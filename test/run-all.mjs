@@ -46,6 +46,8 @@ const SUITES = [
   { name: "plugins", file: "e2e-plugins.mjs" },
   { name: "browser", file: "e2e-browser.mjs" },
   { name: "pane-view", file: "e2e-pane-view.mjs" },
+  // Copies a selection through the menu's Copy and reads it back.
+  { name: "ask-claude", file: "e2e-ask-claude.mjs", clipboard: true },
   // Not an Electron suite — it drives electron/repo-sync.cjs against real git
   // in a temp sandbox, so it costs seconds and runs alongside the rest for free.
   { name: "repo-sync", file: "repo-sync.mjs" },
@@ -59,6 +61,9 @@ const SUITES = [
   // Not an Electron suite either — the argv classifier from
   // electron/open-paths.cjs, required straight in. Milliseconds.
   { name: "open-paths", file: "open-paths.mjs" },
+  // Not an Electron suite — electron/ask-context.cjs required straight in,
+  // with TMPDIR pointed at a throwaway directory. Milliseconds.
+  { name: "ask-context", file: "ask-context.mjs" },
   // How plugin releases are read for updates (electron/plugin-install.cjs):
   // tag rules, what may install on its own, ref-to-commit. One local git repo.
   { name: "plugin-install", file: "plugin-install.mjs" },

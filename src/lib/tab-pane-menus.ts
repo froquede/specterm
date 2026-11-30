@@ -17,6 +17,16 @@ import {
   zoomedPane,
 } from "../stores/pane-view";
 import { openPicker, type MenuEntry, type PickerOption } from "../stores/context-menu";
+import { runBinding } from "../stores/keybindings";
+import { getTerminalInstance, terminalSelectionText } from "./terminal-registry";
+import {
+  askClaude,
+  claudeSession,
+  forkClaudeSession,
+  paneTailText,
+  PANE_PROMPT,
+  SELECTION_PROMPT,
+} from "./ask-claude";
 
 export interface TabPaneMenuContext {
   store: ReturnType<typeof useTabStore>;
@@ -200,8 +210,7 @@ export function paneMenu(ctx: TabPaneMenuContext, paneId: PaneId, at: At): MenuE
       run: () => toggleHidden(paneId),
     },
     separator,
-    // The "Ask Claude about this pane" group goes here, between the view
-    // toggles and Close, with a separator of its own.
+    ...askClaudeGroup(paneId),
     {
       id: "close",
       label: "Close",
@@ -209,4 +218,59 @@ export function paneMenu(ctx: TabPaneMenuContext, paneId: PaneId, at: At): MenuE
       run: () => store.closePane(paneId, { closeWindowIfLast: true }),
     },
   ];
+}
+
+function askAboutPane(paneId: PaneId) {
+  const context = paneTailText(paneId);
+  if (context) void askClaude({ prompt: PANE_PROMPT, context, sourcePaneId: paneId });
+}
+
+// The pane menu's Ask Claude items, with their own separator after. Only a
+// terminal has output to ask about; fork only shows where a Claude session was
+// recognized (lib/session-providers — which needs Settings → Resumable
+// sessions on, the poll that finds it).
+function askClaudeGroup(paneId: PaneId): MenuEntry[] {
+  if (!getTerminalInstance(paneId)) return [];
+  const items: MenuEntry[] = [
+    { id: "ask-claude-pane", label: "Ask Claude about this pane", run: () => askAboutPane(paneId) },
+  ];
+  if (claudeSession(paneId)) {
+    items.push({
+      id: "fork-claude",
+      label: "Fork Claude session",
+      run: () => void forkClaudeSession(paneId),
+    });
+  }
+  return [...items, separator];
+}
+
+/**
+ * The terminal's own right-click menu. The clipboard items and Find are the
+ * keymap's rows run for this pane (made active first), so they behave exactly
+ * as their shortcuts do.
+ */
+export function terminalMenu(ctx: TabPaneMenuContext, paneId: PaneId): MenuEntry[] {
+  const selection = terminalSelectionText(paneId);
+  const forPane = (id: string) => () => {
+    ctx.store.setActivePaneId(paneId);
+    runBinding(id);
+  };
+  const items: MenuEntry[] = [];
+  if (selection) {
+    items.push({ id: "copy", label: "Copy", binding: "clipboard.copy", run: forPane("clipboard.copy") });
+  }
+  items.push({ id: "paste", label: "Paste", binding: "clipboard.paste", run: forPane("clipboard.paste") });
+  items.push(separator);
+  if (selection) {
+    items.push({
+      id: "ask-claude-selection",
+      label: "Ask Claude about selection",
+      run: () =>
+        void askClaude({ prompt: SELECTION_PROMPT, context: selection, sourcePaneId: paneId }),
+    });
+  }
+  items.push({ id: "ask-claude-pane", label: "Ask Claude about this pane", run: () => askAboutPane(paneId) });
+  items.push(separator);
+  items.push({ id: "find", label: "Find", binding: "terminal.search", run: forPane("terminal.search") });
+  return items;
 }

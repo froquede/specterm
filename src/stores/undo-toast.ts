@@ -19,11 +19,19 @@ export interface UndoOffer {
   undo: () => void;
 }
 
-interface ActiveUndo extends UndoOffer {
+// The same toast with nothing to undo: a heads-up about something the host
+// declined to do (Ask Claude refusing a prompt). No button is drawn.
+export interface Notice {
+  message: string;
+  canUndo?: undefined;
+  undo?: undefined;
+}
+
+type ActiveUndo = (UndoOffer | Notice) & {
   // Bumped per offer, so the toast re-mounts (and replays its entrance) when a
   // second move replaces the first one's offer.
   seq: number;
-}
+};
 
 const [undoToast, setUndoToast] = createSignal<ActiveUndo | null>(null);
 export { undoToast };
@@ -43,6 +51,12 @@ function startTimer(ms: number) {
 /** Show the toast for a move that just happened, replacing any earlier one. */
 export function offerUndo(offer: UndoOffer) {
   setUndoToast({ ...offer, seq: ++seq });
+  startTimer(UNDO_TOAST_MS);
+}
+
+/** Show a message with no Undo, replacing any earlier toast. */
+export function offerNotice(message: string) {
+  setUndoToast({ message, seq: ++seq });
   startTimer(UNDO_TOAST_MS);
 }
 
@@ -66,5 +80,5 @@ export function dismissUndoToast() {
 export function runUndo() {
   const active = undoToast();
   dismissUndoToast();
-  if (active && active.canUndo()) active.undo();
+  if (active?.undo && active.canUndo()) active.undo();
 }

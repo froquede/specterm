@@ -18,13 +18,14 @@ import { getBackend } from "../backends";
 import { clipboardWriteText } from "../lib/pty";
 import { noteStructure, renderMarkdown, type NoteHeading, type NoteLink } from "../lib/markdown";
 import { os } from "../lib/platform";
+import { askClaude, pluginAskOptions } from "../lib/ask-claude";
 import "../styles/plugins.css";
 
 // What a plugin's panel module gets. Versioned with the manifest's
 // `engines.specterm`: an addition is a new minor (noted beside it), a change is
 // a new major.
 export interface PluginPanelApi {
-  apiVersion: "1.4";
+  apiVersion: "1.5";
   pluginId: string;
   viewId: string;
   /** Call a method its host module registered with `ctx.handle`. */
@@ -65,10 +66,31 @@ export interface PluginPanelApi {
   showView(viewId: string): void;
   /** 1.4 — Open a terminal in a new tab, in `cwd` (the usual startup
    *  directory when left out), with `command` typed at its prompt; `run` also
-   *  presses Enter. One line only: a command with a line break is refused. */
-  openTerminal(opts: { command: string; cwd?: string; run?: boolean }): void;
+   *  presses Enter. One line only: a command with a line break is refused.
+   *  1.5 — `placement: "split"` opens it beside the active pane instead (in
+   *  that pane's directory when `cwd` is left out). */
+  openTerminal(opts: {
+    command: string;
+    cwd?: string;
+    run?: boolean;
+    placement?: "tab" | "split";
+  }): void;
   /** 1.4 — Put text on the system clipboard. */
   copyText(text: string): Promise<void>;
+  /** 1.5 — Run Claude Code on `prompt`, in a new tab or beside the active pane
+   *  (`placement`; the user's "Ask Claude opens in" setting when left out).
+   *  `context` is any text, written to a file only the user can read; the
+   *  prompt Claude gets starts "Read <that file>:". The prompt itself goes on
+   *  a command line, so it may only hold letters, digits, spaces and
+   *  `_.,:;/()[]=?#&%@+-` (no `%` on Windows): anything else resolves false
+   *  with nothing opened. Check `typeof api.askClaude === "function"` to tell a
+   *  host that has it. */
+  askClaude(opts: {
+    prompt: string;
+    context?: string;
+    cwd?: string;
+    placement?: "tab" | "split";
+  }): Promise<boolean>;
 }
 
 const PLATFORM = ({ mac: "darwin", windows: "win32", linux: "linux" } as const)[os];
@@ -126,7 +148,7 @@ export default function PluginView(props: {
       document.head.appendChild(stylesheet);
     }
     const api: PluginPanelApi = {
-      apiVersion: "1.4",
+      apiVersion: "1.5",
       pluginId: plugin.id,
       viewId: view.id,
       invoke: (method, ...args) => invokePlugin(plugin.id, method, args),
@@ -203,8 +225,14 @@ export default function PluginView(props: {
         // anything else) on its own.
         if (!command.trim() || /[\x00-\x1f\x7f]/.test(command)) return;
         const cwd = typeof opts?.cwd === "string" ? opts.cwd : "";
-        pluginHost.openTerminal(command, cwd, opts?.run === true);
+        pluginHost.openTerminal(
+          command,
+          cwd,
+          opts?.run === true,
+          opts?.placement === "split" ? "split" : "tab"
+        );
       },
+      askClaude: (opts) => askClaude(pluginAskOptions(opts)),
       copyText: (text) => clipboardWriteText(String(text ?? "")),
       storage: (() => {
         const storage = pluginStorage(plugin.id);

@@ -43,6 +43,7 @@ interface SpectermAPI {
   readTextFile(path: string): Promise<string>;
   readFileTail(path: string, maxBytes: number): Promise<string>;
   writeTextFile(path: string, content: string): Promise<void>;
+  writeAskContext(text: string): Promise<string>;
   readDir(path: string): Promise<FileEntry[]>;
   readDirStats(path: string): Promise<FileEntryStats[]>;
   listDrives(): Promise<DriveEntry[]>;
@@ -210,6 +211,10 @@ export class ElectronBackend implements Backend {
 
   async writeTextFile(path: string, content: string): Promise<void> {
     return this.api.writeTextFile(path, content);
+  }
+
+  async writeAskContext(text: string): Promise<string> {
+    return this.api.writeAskContext(text);
   }
 
   async readDir(path: string): Promise<FileEntry[]> {

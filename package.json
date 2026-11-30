@@ -35,12 +35,14 @@
     "test:e2e:pane-view": "vite build && node test/e2e-pane-view.mjs",
     "test:e2e:vault": "vite build && node test/e2e-vault.mjs",
     "test:e2e:plugins": "vite build && node test/e2e-plugins.mjs",
+    "test:e2e:ask-claude": "vite build && node test/e2e-ask-claude.mjs",
     "test:selection": "node --experimental-strip-types test/selection-text.mjs",
     "test:paste": "node --experimental-strip-types test/paste.mjs",
     "test:links": "node --experimental-strip-types test/path-links.mjs && node --experimental-strip-types test/link-target.mjs",
     "test:markdown": "node --experimental-strip-types test/markdown.mjs",
     "test:vault": "node --experimental-strip-types test/vault-index.mjs",
     "test:open-paths": "node test/open-paths.mjs",
+    "test:ask-context": "node test/ask-context.mjs",
     "hero:gif": "vite build && node scripts/hero-gif.mjs"
   },
   "dependencies": {

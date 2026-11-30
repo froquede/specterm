@@ -47,7 +47,8 @@ const {
 //         commands it runs), api.onActiveFile, api.revealHeading,
 //         api.noteStructure, api.showView, and tabBarButton.order.
 //   1.4 — api.openTerminal and api.copyText.
-const API_VERSION = { major: 1, minor: 4 };
+//   1.5 — api.askClaude, and `placement` on api.openTerminal.
+const API_VERSION = { major: 1, minor: 5 };
 
 const SCHEME = "specterm-plugin";
 const MANIFEST = "specterm-plugin.json";

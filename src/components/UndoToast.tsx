@@ -31,14 +31,18 @@ export default function UndoToast() {
             }}
           >
             <span class="undo-toast-message">{t.message}</span>
-            <button
-              class="undo-toast-action"
-              disabled={!t.canUndo()}
-              title={t.canUndo() ? "Put it back" : "Something it moved is gone"}
-              onClick={runUndo}
-            >
-              Undo
-            </button>
+            <Show when={t.canUndo}>
+              {(canUndo) => (
+                <button
+                  class="undo-toast-action"
+                  disabled={!canUndo()()}
+                  title={canUndo()() ? "Put it back" : "Something it moved is gone"}
+                  onClick={runUndo}
+                >
+                  Undo
+                </button>
+              )}
+            </Show>
           </div>
         </Portal>
       )}

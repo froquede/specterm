@@ -62,7 +62,14 @@ import { initWindowChrome } from "./stores/window-chrome";
 import TabBar from "./components/TabBar";
 import { ContextMenuHost } from "./components/ContextMenu";
 import { openContextMenu } from "./stores/context-menu";
-import { paneMenu, tabMenu, type TabPaneMenuContext } from "./lib/tab-pane-menus";
+import {
+  paneMenu,
+  tabMenu,
+  terminalMenu,
+  type TabPaneMenuContext,
+} from "./lib/tab-pane-menus";
+import { initAskClaude, type TerminalOpenRequest } from "./lib/ask-claude";
+import { setTerminalMenuOpener } from "./lib/terminal-context-menu";
 import TitleStrip from "./components/TitleStrip";
 import SplitContainer from "./components/SplitContainer";
 import FileTree from "./components/FileTree";
@@ -460,6 +467,26 @@ export default function App() {
     focusPane: (paneId) => requestAnimationFrame(() => focusPaneReliably(paneId)),
   };
 
+  // A terminal with a command typed (and maybe run) at its first prompt: in a
+  // new tab, or split beside a pane. What a plugin's api.openTerminal and every
+  // Ask Claude come down to. A source pane that has gone away by the time this
+  // runs falls back to the active one, and with no pane at all to split, a tab.
+  function openTerminalAt(req: TerminalOpenRequest) {
+    const pane: PaneType = { kind: "terminal", ptyId: null, cwd: req.cwd };
+    let paneId: string | undefined;
+    if (req.placement === "split") {
+      const source =
+        req.sourcePaneId && store.state.tabs.some((t) => findLeafNode(t.root, req.sourcePaneId!))
+          ? req.sourcePaneId
+          : store.activeTab?.activePaneId;
+      if (source) paneId = store.splitPane(source, "h", pane);
+    }
+    if (!paneId) paneId = store.createTab(pane).activePaneId;
+    registerPendingCommand(paneId, req.command, req.run);
+    const opened = paneId;
+    requestAnimationFrame(() => focusPaneReliably(opened));
+  }
+
   // Move keyboard focus back into the active tab's terminal (or, if that pane
   // isn't a terminal, just drop focus from wherever it is — e.g. the filter).
   function focusActivePane() {
@@ -526,15 +553,39 @@ export default function App() {
       showView: (key) => store.showSidebar(key),
       isViewOpen: (key) => store.state.sidebarView === key,
       openFile: handleOpenFile,
-      openTerminal: (command, cwd, run) => {
-        const tab = store.createTab({ kind: "terminal", ptyId: null, cwd });
-        registerPendingCommand(tab.activePaneId, command, run);
-      },
+      openTerminal: (command, cwd, run, placement) =>
+        openTerminalAt({
+          command,
+          cwd,
+          run,
+          placement,
+          sourcePaneId: store.activeTab?.activePaneId,
+        }),
       activeFile,
       revealHeading,
     });
 
     initKeybindings();
+
+    initAskClaude({
+      openTerminal: openTerminalAt,
+      activePaneId: () => store.activeTab?.activePaneId,
+    });
+
+    // The terminal's right-click menu (lib/terminal-context-menu.ts decides
+    // when a right-click is ours). The pane becomes the active one first: the
+    // clipboard items and Find act on the active pane, as their shortcuts do.
+    setTerminalMenuOpener((paneId, e) => {
+      store.setActivePaneId(paneId);
+      getTerminalInstance(paneId)?.term.focus();
+      openContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        label: "Terminal",
+        items: terminalMenu(menuContext, paneId),
+      });
+    });
+    onCleanup(() => setTerminalMenuOpener(null));
 
     splitRootEl?.addEventListener("wheel", onPaneWheel, {
       capture: true,

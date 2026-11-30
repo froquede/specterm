@@ -346,6 +346,10 @@ export interface Backend {
   // could already read off the screen.
   readFileTail(path: string, maxBytes: number): Promise<string>;
   writeTextFile(path: string, content: string): Promise<void>;
+  // Ask Claude's context: `text` is written to a new file only the user can
+  // read (electron/ask-context.cjs) and its path comes back, with forward
+  // slashes on Windows. Rejects when no such file can be made safely.
+  writeAskContext(text: string): Promise<string>;
   readDir(path: string): Promise<FileEntry[]>;
   // Same listing with modification times. Returns [] for a missing directory
   // rather than throwing — callers use it to ask "has anything happened here?".

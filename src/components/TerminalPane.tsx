@@ -1,5 +1,6 @@
 import { onMount, onCleanup } from "solid-js";
 import { attachTerminal, detachTerminal } from "../lib/terminal-registry";
+import { installTerminalContextMenu } from "../lib/terminal-context-menu";
 
 interface TerminalPaneProps {
   paneId: string;
@@ -15,6 +16,7 @@ interface TerminalPaneProps {
 
 export default function TerminalPane(props: TerminalPaneProps) {
   let containerRef!: HTMLDivElement;
+  let removeMenu: (() => void) | undefined;
 
   onMount(() => {
     attachTerminal(props.paneId, containerRef, {
@@ -23,9 +25,11 @@ export default function TerminalPane(props: TerminalPaneProps) {
       onExit: props.onExit,
       onOpenFile: props.onOpenFile,
     });
+    removeMenu = installTerminalContextMenu(containerRef, props.paneId);
   });
 
   onCleanup(() => {
+    removeMenu?.();
     // Only detach (disconnect resize observer), don't destroy
     detachTerminal(props.paneId);
   });

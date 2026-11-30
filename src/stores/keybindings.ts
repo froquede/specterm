@@ -137,6 +137,16 @@ export function bindingLabel(id: string): string | null {
   return chord && !isBareModifierChord(chord) ? formatChord(chord) : null;
 }
 
+/**
+ * Run a keymap row as if its chord were pressed, chord or not — for a menu
+ * item that is the same action (the terminal menu's Copy, Paste and Find), so
+ * the two can never drift apart.
+ */
+export function runBinding(id: string): void {
+  const spec = keymapSpecs().find((s) => s.id === id);
+  if (spec && (spec.enabled?.() ?? true)) spec.run();
+}
+
 /** Every chord the keymap answers to right now. Reactive. */
 export function activeChords(): Chord[] {
   return resolvedBindings().map((b) => b.chord);

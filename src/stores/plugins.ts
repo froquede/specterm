@@ -18,6 +18,7 @@ import {
 } from "./keybindings";
 import { publishStoreChange, registerStoreSync } from "../lib/store-sync";
 import { afterFirstTerminalRender } from "../lib/terminal-registry";
+import { askClaude, pluginAskOptions } from "../lib/ask-claude";
 
 // The renderer's side of plugins: what the enabled ones contribute to this
 // window, their badges, and the one subscription their events arrive on. The
@@ -339,7 +340,7 @@ export function pluginStorage(pluginId: string): PluginStorage {
 
 export const pluginHost = {
   openFile: (_path: string, _mode: "split" | "tab") => {},
-  openTerminal: (_command: string, _cwd: string, _run: boolean) => {},
+  openTerminal: (_command: string, _cwd: string, _run: boolean, _placement: "tab" | "split") => {},
   activeFile: (() => null) as () => string | null,
   revealHeading: (_index: number) => {},
   showView: (key: PluginViewKey) => showViewImpl(key),
@@ -468,7 +469,7 @@ async function syncRenderers() {
   }
 }
 
-/** What a renderer module's activate(api) gets (API 1.3). */
+/** What a renderer module's activate(api) gets (API 1.3; askClaude 1.5). */
 export type PluginRendererApi = ReturnType<typeof rendererApi>;
 
 function rendererApi(plugin: PluginContribution, loaded: LoadedRenderer) {
@@ -482,7 +483,7 @@ function rendererApi(plugin: PluginContribution, loaded: LoadedRenderer) {
   };
   const storage = pluginStorage(id);
   return {
-    apiVersion: "1.4" as const,
+    apiVersion: "1.5" as const,
     pluginId: id,
     invoke: (method: string, ...args: unknown[]) => invokePlugin(id, method, args),
     on: (event: string, cb: (payload: unknown) => void) => track(onPluginEvent(id, event, cb)),
@@ -493,6 +494,8 @@ function rendererApi(plugin: PluginContribution, loaded: LoadedRenderer) {
     },
     showView: (viewId: string) => pluginHost.showView(viewKey(id, viewId)),
     openFile: (path: string, mode: "tab" | "split" = "tab") => pluginHost.openFile(path, mode),
+    /** 1.5 — The panel API's askClaude (see PluginView.tsx). */
+    askClaude: (opts: unknown) => askClaude(pluginAskOptions(opts)),
     commands: {
       register(name: string, fn: () => void) {
         let map = rendererCommands.get(id);
@@ -579,9 +582,10 @@ export function initPlugins(opts: {
   showView: (key: PluginViewKey) => void;
   isViewOpen: (key: PluginViewKey) => boolean;
   openFile: (path: string, mode: "split" | "tab") => void;
-  // A new terminal tab in `cwd` ("" for the usual startup directory), with
+  // A terminal in `cwd` ("" for the usual startup directory, or the active
+  // pane's for a split), in a new tab or beside the active pane, with
   // `command` typed at its prompt, and run when `run` is set.
-  openTerminal: (command: string, cwd: string, run: boolean) => void;
+  openTerminal: (command: string, cwd: string, run: boolean, placement: "tab" | "split") => void;
   // The file shown in the active pane, or null for a terminal. Tracked.
   activeFile: () => string | null;
   // Scroll the active pane's rendered markdown to its Nth heading.

@@ -1089,7 +1089,18 @@ export function useTabStore() {
 
     splitActivePane(direction: "h" | "v", newPane: PaneType) {
       const s = state();
-      const idx = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const tab = s.tabs.find((t) => t.id === s.activeTabId);
+      if (!tab) return;
+      return this.splitPane(tab.activePaneId, direction, newPane);
+    },
+
+    // Split a given pane, in whichever tab holds it — Ask Claude opens beside
+    // the pane it was asked about, which a plugin may name while another tab
+    // is showing. That tab is brought forward, since the new pane is where
+    // typing should land.
+    splitPane(paneId: PaneId, direction: "h" | "v", newPane: PaneType) {
+      const s = state();
+      const idx = s.tabs.findIndex((t) => findLeafNode(t.root, paneId));
       if (idx === -1) return;
 
       const tab = s.tabs[idx];
@@ -1101,16 +1112,24 @@ export function useTabStore() {
       // does the new terminal fall back to the configured startup path.
       const newLeaf = createLeaf(
         newPane.kind === "terminal" && !newPane.cwd
-          ? { ...newPane, cwd: getTerminalCwd(tab.activePaneId) }
+          ? { ...newPane, cwd: getTerminalCwd(paneId) }
           : newPane
       );
-      const newRoot = splitPaneInTree(tab.root, tab.activePaneId, direction, newLeaf);
+      const newRoot = splitPaneInTree(tab.root, paneId, direction, newLeaf);
 
       update(() => ({
         ...s,
         tabs: s.tabs.map((t, i) =>
           i === idx ? focusPaneInTab({ ...t, root: newRoot }, newLeaf.id) : t
         ),
+        ...(tab.id === s.activeTabId
+          ? {}
+          : {
+              activeTabId: tab.id,
+              tabHistory: pushMru(s.tabHistory, s.activeTabId).filter(
+                (id) => id !== tab.id
+              ),
+            }),
       }));
       return newLeaf.id;
     },

@@ -26,6 +26,7 @@ const { execFile, spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
 const { syncLocalRepoAfterUpdate } = require("./repo-sync.cjs");
 const { filePathsFromArgv } = require("./open-paths.cjs");
+const { writeAskContext, cleanOldAskContexts } = require("./ask-context.cjs");
 const { registerPluginScheme, createPlugins } = require("./plugins.cjs");
 const { registerBrowserPanes } = require("./browser-panes.cjs");
 
@@ -1816,6 +1817,10 @@ ipcMain.handle("write-text-file", async (_event, filePath, content) => {
   return fs.promises.writeFile(filePath, content, "utf-8");
 });
 
+// Ask Claude's context file: the text goes to a private file chosen here, and
+// only its path comes back (see ask-context.cjs).
+ipcMain.handle("write-ask-context", async (_event, text) => writeAskContext(text));
+
 ipcMain.handle("read-dir", async (_event, dirPath) => {
   const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
   return entries.map((e) => ({
@@ -3535,6 +3540,9 @@ app.whenReady().then(() => {
   }
 
   loadSessionPrefs();
+  // Yesterday's Ask Claude context files. Off the boot path: nothing is
+  // waiting on it, and a slow /tmp shouldn't be either.
+  setTimeout(() => void cleanOldAskContexts(), 15_000).unref?.();
   // Unpackaged on macOS there is no bundle to take an icon from, so `npm run
   // dev:electron` would sit in the dock as Electron's own atom. Packaged, the
   // .icns is already the app's identity and this would be redundant.
