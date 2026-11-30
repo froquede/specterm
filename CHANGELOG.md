@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.40.0 — 2026-11-30
+
+### Added
+- **Ctrl/⌘+Shift+click shows where a path is.** A file or directory printed in
+  the terminal is shown selected in its folder, never opened, which is also the
+  safe way to reach a file the OS would run. A URL still opens in the browser.
+
+### Fixed
+- **Claude Code's links open without a "potentially dangerous" prompt.** Links a
+  program prints as OSC 8 hyperlinks used to open and then raise xterm's
+  confirm. They now follow the same rules as any link in the output: click
+  copies, Ctrl/⌘+click opens, Ctrl/⌘+Shift+click reveals. A link whose row shows
+  only a label copies and opens its URL, and a `file://` link acts as the path it
+  names.
+
 ## 0.39.0 — 2026-11-30
 
 ### Added

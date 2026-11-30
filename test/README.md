@@ -60,6 +60,11 @@ asserting on observable behavior.
   on purpose: it leaves a program owning the mouse, and every keystroke typed
   after it arrives mixed with mouse reports.
 
+  `Ctrl+Shift+click` (reveal in folder) is checked with `shell.showItemInFolder`
+  stubbed in the main process, so no file manager opens mid-run. OSC 8
+  hyperlinks, the way Claude Code prints links, are checked to copy their URL
+  even when the row shows only a label, without xterm's confirm dialog.
+
 - **`e2e-vault.mjs`** — vaults, on a fixture shaped like a folder Obsidian has
   opened: the offer to open it, the index skipping hidden folders and
   `node_modules`, search, open by name from the keyboard, the outline scrolling
