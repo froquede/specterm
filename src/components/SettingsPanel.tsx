@@ -9,6 +9,7 @@ import {
   type JSX,
   type Component,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import {
   unfocusedOpacity,
   setUnfocusedOpacity,
@@ -26,6 +27,8 @@ import {
   setStartupPath,
   clockEnabled,
   setClockEnabled,
+  isBarButtonShown,
+  setBarButtonShown,
   clockFormat,
   setClockFormat,
   clockBattery,
@@ -122,8 +125,13 @@ import {
   IconMinus,
   IconPlus,
   IconSettings,
+  IconSidebarOpen,
+  IconFullscreen,
+  IconBell,
   ICON_STROKE,
 } from "../lib/icons";
+import { pluginIcon } from "../lib/plugin-icons";
+import { pluginButtons } from "../stores/plugins";
 import {
   IconAppearance,
   IconLayout,
@@ -1066,6 +1074,48 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 checked={customTitleBar()}
                 onChange={(e) => setCustomTitleBar(e.currentTarget.checked)}
               />
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-row">
+              <span class="settings-label-line">
+                <span class="settings-label">Tab bar buttons</span>
+                <SettingsInfo about="Tab bar buttons">
+                  A hidden button keeps its shortcut, if it has one, and a plugin whose
+                  button is hidden still shows its toasts. Settings always stays
+                  in the bar.
+                </SettingsInfo>
+              </span>
+            </div>
+            <div class="bar-buttons-list">
+              <For
+                each={[
+                  { id: "sidebar", label: "Sidebar", icon: IconSidebarOpen as Component<any> },
+                  { id: "fullscreen", label: "Fullscreen", icon: IconFullscreen as Component<any> },
+                  { id: "notifications", label: "Notifications", icon: IconBell as Component<any> },
+                  ...pluginButtons().map((b) => ({
+                    id: `plugin:${b.pluginId}`,
+                    label: b.title,
+                    icon: pluginIcon(b.icon) as Component<any>,
+                  })),
+                ]}
+              >
+                {(b) => (
+                  <label class="bar-button-row" data-bar-button={b.id}>
+                    <span class="bar-button-icon">
+                      <Dynamic component={b.icon} size={14} stroke-width={ICON_STROKE} />
+                    </span>
+                    <span class="bar-button-label">{b.label}</span>
+                    <input
+                      type="checkbox"
+                      class="settings-checkbox"
+                      checked={isBarButtonShown(b.id)}
+                      onChange={(e) => setBarButtonShown(b.id, e.currentTarget.checked)}
+                    />
+                  </label>
+                )}
+              </For>
             </div>
           </div>
 

@@ -94,6 +94,23 @@ export const ASK_CLAUDE_PLACEMENTS = ["split", "tab"] as const;
 export type AskPlacement = (typeof ASK_CLAUDE_PLACEMENTS)[number];
 export const ASK_CLAUDE_PLACEMENT_DEFAULT: AskPlacement = "split";
 
+// --- Tab bar buttons -------------------------------------------------------
+// Which of the bar's icons are switched off. Stored as the hidden ones rather
+// than the shown ones, so a button that arrives later (a new built-in, a plugin
+// installed tomorrow) shows up by default instead of needing to be opted in.
+// Ids: "sidebar", "fullscreen", "notifications", and "plugin:<id>" for a
+// plugin's button. Settings has no id: it is the way back to this list.
+
+export function isBarButtonShown(id: string): boolean {
+  return !hiddenBarButtons().includes(id);
+}
+
+export function setBarButtonShown(id: string, shown: boolean) {
+  const rest = hiddenBarButtons().filter((h) => h !== id);
+  setHiddenBarButtonsSignal(shown ? rest : [...rest, id]);
+  persist();
+}
+
 // --- Claude attention ------------------------------------------------------
 // Whether a pane that has stopped and is waiting on you gets flagged (see
 // stores/attention.ts), and how that's found out:
@@ -208,7 +225,11 @@ interface Persisted {
   clockFormat: string;
   clockBattery: boolean;
   clockOffline: boolean;
+  hiddenBarButtons: string[];
 }
+
+// A hand-edited blob can't grow this without bound.
+const HIDDEN_BAR_BUTTONS_MAX = 200;
 
 const DEFAULTS: Persisted = {
   unfocusedOpacity: UNFOCUSED_OPACITY_DEFAULT,
@@ -233,6 +254,7 @@ const DEFAULTS: Persisted = {
   clockFormat: CLOCK_FORMAT_DEFAULT,
   clockBattery: CLOCK_BATTERY_DEFAULT,
   clockOffline: CLOCK_OFFLINE_DEFAULT,
+  hiddenBarButtons: [],
 };
 
 // Every field is read defensively: a blob written by an older version simply
@@ -332,6 +354,11 @@ function load(): Persisted {
         typeof p.clockOffline === "boolean"
           ? p.clockOffline
           : DEFAULTS.clockOffline,
+      hiddenBarButtons: Array.isArray(p.hiddenBarButtons)
+        ? p.hiddenBarButtons
+            .filter((id: unknown): id is string => typeof id === "string")
+            .slice(0, HIDDEN_BAR_BUTTONS_MAX)
+        : DEFAULTS.hiddenBarButtons,
     };
   } catch (_) {
     // Corrupt or unavailable storage — fall back to defaults.
@@ -384,6 +411,9 @@ const [clockEnabled, setClockEnabledSignal] = createSignal(initial.clockEnabled)
 const [clockFormat, setClockFormatSignal] = createSignal(initial.clockFormat);
 const [clockBattery, setClockBatterySignal] = createSignal(initial.clockBattery);
 const [clockOffline, setClockOfflineSignal] = createSignal(initial.clockOffline);
+const [hiddenBarButtons, setHiddenBarButtonsSignal] = createSignal(
+  initial.hiddenBarButtons
+);
 
 export {
   unfocusedOpacity,
@@ -408,6 +438,7 @@ export {
   clockFormat,
   clockBattery,
   clockOffline,
+  hiddenBarButtons,
 };
 
 /** Which window edge the tab bar sits on. */
@@ -468,6 +499,7 @@ function persist() {
         clockFormat: clockFormat(),
         clockBattery: clockBattery(),
         clockOffline: clockOffline(),
+        hiddenBarButtons: hiddenBarButtons(),
       } satisfies Persisted)
     );
   } catch (_) {
@@ -596,6 +628,7 @@ function reloadFromStorage() {
   setClockFormatSignal(p.clockFormat);
   setClockBatterySignal(p.clockBattery);
   setClockOfflineSignal(p.clockOffline);
+  setHiddenBarButtonsSignal(p.hiddenBarButtons);
   applyCssVars();
   applyWindowOpacity();
 }

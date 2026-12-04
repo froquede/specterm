@@ -589,6 +589,47 @@ try {
   await win.keyboard.press(HELLO_KEY);
   check("and opens it again", await until("view back", () => view.isVisible()));
 
+  // 7b. Tab bar buttons can be hidden one by one, a plugin's included. The
+  //     plugin keeps its toasts with its button hidden: they hang off the
+  //     bell instead. The bell itself sits past the clock, at the far end.
+  await win.keyboard.press(HELLO_KEY);
+  await until("view closed for 7b", async () => !(await view.isVisible()));
+  await win.locator(".tab-settings").click();
+  const barRow = (id) => win.locator(`.bar-button-row[data-bar-button="${id}"] input`);
+  await until("bar buttons list", () => barRow("plugin:hello").isVisible());
+  await barRow("plugin:hello").click();
+  await barRow("sidebar").click();
+  check("hiding a plugin's button removes it", await until("hello hidden", async () => (await button.count()) === 0));
+  check("hiding the sidebar button removes it", await until("sidebar hidden", async () => (await win.locator(".tab-sidebar").count()) === 0));
+  check(
+    "settings itself can't be hidden",
+    (await win.locator('.bar-button-row[data-bar-button="settings"]').count()) === 0 &&
+      (await win.locator(".tab-settings").count()) === 1
+  );
+  const [bellBox, newBox] = [
+    await win.locator(".tab-notifications").boundingBox(),
+    await win.locator(".tab-new").boundingBox(),
+  ];
+  check("the bell sits at the far end from the tabs", bellBox && newBox && bellBox.x > newBox.x + 100, JSON.stringify({ bellBox, newBox }));
+  await win.locator(".tab-settings").click(); // close settings
+  await win.evaluate(() => window.specterm.pluginInvoke("hello", "toast", []));
+  check("a hidden button's plugin still toasts", await until("toast off the bell", () => toast.isVisible()));
+  const hiddenToastBox = await toast.boundingBox();
+  check(
+    "hanging off the bell",
+    hiddenToastBox && bellBox && hiddenToastBox.x <= bellBox.x + bellBox.width && hiddenToastBox.x + hiddenToastBox.width >= bellBox.x,
+    JSON.stringify({ hiddenToastBox, bellBox })
+  );
+  await toast.click();
+  await until("view via hidden toast", () => view.isVisible());
+  await win.locator(".tab-settings").click();
+  await until("bar buttons list again", () => barRow("plugin:hello").isVisible());
+  await barRow("plugin:hello").click();
+  await barRow("sidebar").click();
+  check("showing it again brings it back", await until("hello back", async () => (await button.count()) === 1));
+  check("the sidebar button too", (await win.locator(".tab-sidebar").count()) === 1);
+  await win.locator(".tab-settings").click(); // close settings
+
   // 8. Turning it off undoes everything, down to the process.
   await win.locator(".tab-settings").click();
   await win.locator('.plugins-settings-item[data-plugin="hello"] input').click();

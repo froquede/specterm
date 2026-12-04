@@ -236,6 +236,19 @@ body,
 .tab-bar[data-side="left"] .tab-clock { order: 4; }
 .tab-bar[data-side="right"] .tab-clock { order: -1; }
 
+/* The notification bell is the outermost thing at that far end, past the clock
+   (only the window controls, order 99, go further). It keeps the same inset
+   from the window's edge as the icon cluster does on the other end; with the
+   clock showing, the clock's own padding already spaces it from the digits. */
+.tab-bar[data-side="left"] .tab-notifications {
+  order: 5;
+  margin-right: var(--tab-chip-inset);
+}
+.tab-bar[data-side="right"] .tab-notifications {
+  order: -2;
+  margin-left: var(--tab-chip-inset);
+}
+
 /* Window controls — only present when the tab bar is standing in for a title bar
    (Windows/Linux with the custom chrome; macOS keeps its traffic lights). Always at
    the trailing edge, whichever corner the tabs hug: these are the one part of the
@@ -3106,4 +3119,39 @@ body.resizing-sidebar .xterm {
 
 .pane-privacy-cover:hover .pane-privacy-hint {
   opacity: 0.8;
+}
+
+/* Settings → Tab bar buttons: one row per icon the bar can show, drawn with the
+   icon itself so the list reads like the bar it controls. */
+.bar-buttons-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.bar-button-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 12.5px;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.bar-button-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--fg-muted);
+}
+
+.bar-button-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

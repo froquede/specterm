@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { shortcutLabel } from "../lib/platform";
-import { clockEnabled, tabBarSide, tabBarEdge } from "../stores/settings";
+import { clockEnabled, tabBarSide, tabBarEdge, isBarButtonShown } from "../stores/settings";
 import {
   ownControls,
   isFullscreen,
@@ -314,6 +314,7 @@ export default function TabBar(props: TabBarProps) {
   // auto-hidden bar would carry the toast off screen with it.
   const pluginButtonEls = new Map<string, HTMLButtonElement>();
   let bellEl: HTMLButtonElement | undefined;
+  let settingsEl: HTMLButtonElement | undefined;
   const [toastPos, setToastPos] = createSignal<{
     left: number;
     top?: number;
@@ -321,7 +322,12 @@ export default function TabBar(props: TabBarProps) {
   } | null>(null);
   function placeToast() {
     const active = pluginToast();
-    const anchor = active ? pluginButtonEls.get(active.pluginId) : undefined;
+    // A plugin whose button is switched off still gets its toast: it hangs off
+    // the bell instead, where it will be filed, or off settings, the one button
+    // that is always there.
+    const anchor = active
+      ? pluginButtonEls.get(active.pluginId) ?? (bellEl?.isConnected ? bellEl : settingsEl)
+      : undefined;
     if (!anchor) {
       setToastPos(null);
       return;
@@ -412,35 +418,40 @@ export default function TabBar(props: TabBarProps) {
         {/* The sidebar toggle shows what the click will do, not what is: the
             panel-with-an-arrow pair reads as "open this" / "close this", where
             the old ◧/▯ pair only said which state you were in. */}
-        <button
-          class="tab-icon-btn"
-          classList={{ active: props.sidebarOpen }}
-          onClick={props.onToggleSidebar}
-          aria-pressed={props.sidebarOpen}
-          title={`${props.sidebarOpen ? "Hide" : "Show"} sidebar (${sidebarKey()})`}
-        >
-          <Show
-            when={props.sidebarOpen}
-            fallback={<IconSidebarOpen size={ICON_SIZE} stroke-width={ICON_STROKE} />}
+        <Show when={isBarButtonShown("sidebar")}>
+          <button
+            class="tab-icon-btn tab-sidebar"
+            classList={{ active: props.sidebarOpen }}
+            onClick={props.onToggleSidebar}
+            aria-pressed={props.sidebarOpen}
+            title={`${props.sidebarOpen ? "Hide" : "Show"} sidebar (${sidebarKey()})`}
           >
-            <IconSidebarClose size={ICON_SIZE} stroke-width={ICON_STROKE} />
-          </Show>
-        </button>
+            <Show
+              when={props.sidebarOpen}
+              fallback={<IconSidebarOpen size={ICON_SIZE} stroke-width={ICON_STROKE} />}
+            >
+              <IconSidebarClose size={ICON_SIZE} stroke-width={ICON_STROKE} />
+            </Show>
+          </button>
+        </Show>
         {/* Arrows out of the corners going in or out — the direction of the
             change, which is what the ⊞/⊡ boxes never managed to say. */}
-        <button
-          class="tab-icon-btn"
-          onClick={() => void toggleFullscreen()}
-          title={isFullscreen() ? "Exit fullscreen" : "Fullscreen"}
-        >
-          <Show
-            when={isFullscreen()}
-            fallback={<IconFullscreen size={ICON_SIZE} stroke-width={ICON_STROKE} />}
+        <Show when={isBarButtonShown("fullscreen")}>
+          <button
+            class="tab-icon-btn tab-fullscreen"
+            onClick={() => void toggleFullscreen()}
+            title={isFullscreen() ? "Exit fullscreen" : "Fullscreen"}
           >
-            <IconFullscreenExit size={ICON_SIZE} stroke-width={ICON_STROKE} />
-          </Show>
-        </button>
+            <Show
+              when={isFullscreen()}
+              fallback={<IconFullscreen size={ICON_SIZE} stroke-width={ICON_STROKE} />}
+            >
+              <IconFullscreenExit size={ICON_SIZE} stroke-width={ICON_STROKE} />
+            </Show>
+          </button>
+        </Show>
         <button
+          ref={settingsEl}
           class="tab-icon-btn tab-settings"
           classList={{ active: props.settingsOpen }}
           onClick={props.onOpenSettings}
@@ -459,39 +470,22 @@ export default function TabBar(props: TabBarProps) {
             <span class="tab-icon-badge" />
           </Show>
         </button>
-        {/* The notification centre (stores/notifications.ts): everything that
-            asked for attention in this window, newest first. The count is what
-            came in since it was last opened. */}
-        <button
-          ref={bellEl}
-          class="tab-icon-btn tab-notifications"
-          classList={{ active: centerOpen() }}
-          onClick={() => toggleCenter()}
-          aria-pressed={centerOpen()}
-          aria-haspopup="dialog"
-          title={unreadCount() > 0 ? `Notifications · ${unreadCount()} new` : "Notifications"}
-        >
-          <IconBell size={ICON_SIZE} stroke-width={ICON_STROKE} />
-          <Show when={unreadCount() > 0}>
-            <span class="tab-icon-badge tab-icon-count">
-              {unreadCount() > 99 ? "99+" : unreadCount()}
-            </span>
-          </Show>
-        </button>
-        <Show when={centerOpen()}>
-          <NotificationCenter anchor={bellEl} />
-        </Show>
         {/* One per enabled plugin that asked for a button. Drawn from the
             manifest (see stores/plugins), so they are here on the first frame
             and no plugin code runs to paint them. */}
-        <For each={pluginButtons()}>
+        <For each={pluginButtons().filter((b) => isBarButtonShown(`plugin:${b.pluginId}`))}>
           {(button) => {
             const Icon = pluginIcon(button.icon);
             const open = () => props.sidebarView === button.viewKey;
             const badge = () => pluginBadges()[button.pluginId] ?? null;
             return (
               <button
-                ref={(el) => pluginButtonEls.set(button.pluginId, el)}
+                ref={(el) => {
+                  pluginButtonEls.set(button.pluginId, el);
+                  onCleanup(() => {
+                    if (pluginButtonEls.get(button.pluginId) === el) pluginButtonEls.delete(button.pluginId);
+                  });
+                }}
                 class="tab-icon-btn tab-plugin"
                 classList={{ active: open() }}
                 data-plugin={button.pluginId}
@@ -723,6 +717,33 @@ export default function TabBar(props: TabBarProps) {
           switched on, so when it's off there is no timer running at all. */}
       <Show when={clockEnabled()}>
         <Clock />
+      </Show>
+      {/* The notification centre (stores/notifications.ts): everything that
+          asked for attention in this window, newest first. The count is what
+          came in since it was last opened. It sits at the far end from the
+          tabs, past the clock, rather than in the icon cluster: it is about
+          the window as a whole, like the clock, not a panel the cluster opens
+          beside the panes. */}
+      <Show when={isBarButtonShown("notifications")}>
+        <button
+          ref={bellEl}
+          class="tab-icon-btn tab-notifications"
+          classList={{ active: centerOpen() }}
+          onClick={() => toggleCenter()}
+          aria-pressed={centerOpen()}
+          aria-haspopup="dialog"
+          title={unreadCount() > 0 ? `Notifications · ${unreadCount()} new` : "Notifications"}
+        >
+          <IconBell size={ICON_SIZE} stroke-width={ICON_STROKE} />
+          <Show when={unreadCount() > 0}>
+            <span class="tab-icon-badge tab-icon-count">
+              {unreadCount() > 99 ? "99+" : unreadCount()}
+            </span>
+          </Show>
+        </button>
+      </Show>
+      <Show when={centerOpen() && isBarButtonShown("notifications")}>
+        <NotificationCenter anchor={bellEl} />
       </Show>
     </div>
   );
