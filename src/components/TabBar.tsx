@@ -14,6 +14,7 @@ import {
   IconFullscreen,
   IconFullscreenExit,
   IconSettings,
+  IconBell,
   IconX,
   ICON_SIZE,
   ICON_STROKE,
@@ -47,6 +48,8 @@ import {
   resumePluginToast,
 } from "../stores/plugins";
 import { pluginIcon } from "../lib/plugin-icons";
+import NotificationCenter, { SourceIcon } from "./NotificationCenter";
+import { centerOpen, toggleCenter, unreadCount } from "../stores/notifications";
 import type { PluginViewKey, SidebarView } from "../types";
 import type { Tab } from "../types";
 import { WHEEL_STEP_COOLDOWN_MS, wheelDelta } from "../lib/wheel-step";
@@ -310,6 +313,7 @@ export default function TabBar(props: TabBarProps) {
   // region, the panes below paint over anything it overflows into, and an
   // auto-hidden bar would carry the toast off screen with it.
   const pluginButtonEls = new Map<string, HTMLButtonElement>();
+  let bellEl: HTMLButtonElement | undefined;
   const [toastPos, setToastPos] = createSignal<{
     left: number;
     top?: number;
@@ -455,6 +459,28 @@ export default function TabBar(props: TabBarProps) {
             <span class="tab-icon-badge" />
           </Show>
         </button>
+        {/* The notification centre (stores/notifications.ts): everything that
+            asked for attention in this window, newest first. The count is what
+            came in since it was last opened. */}
+        <button
+          ref={bellEl}
+          class="tab-icon-btn tab-notifications"
+          classList={{ active: centerOpen() }}
+          onClick={() => toggleCenter()}
+          aria-pressed={centerOpen()}
+          aria-haspopup="dialog"
+          title={unreadCount() > 0 ? `Notifications · ${unreadCount()} new` : "Notifications"}
+        >
+          <IconBell size={ICON_SIZE} stroke-width={ICON_STROKE} />
+          <Show when={unreadCount() > 0}>
+            <span class="tab-icon-badge tab-icon-count">
+              {unreadCount() > 99 ? "99+" : unreadCount()}
+            </span>
+          </Show>
+        </button>
+        <Show when={centerOpen()}>
+          <NotificationCenter anchor={bellEl} />
+        </Show>
         {/* One per enabled plugin that asked for a button. Drawn from the
             manifest (see stores/plugins), so they are here on the first frame
             and no plugin code runs to paint them. */}
@@ -508,18 +534,29 @@ export default function TabBar(props: TabBarProps) {
               onMouseLeave={resumePluginToast}
               onClick={openPluginToast}
             >
-              <span class="plugin-toast-head">
-                <span class="plugin-toast-title">{t().toast.title}</span>
-                <Show when={t().toast.tag}>
-                  <span class="plugin-toast-tag">{t().toast.tag}</span>
-                </Show>
-                <Show when={t().toast.more > 0}>
-                  <span class="plugin-toast-more">+{t().toast.more}</span>
+              <span class="notif-icon" data-source="plugin">
+                <SourceIcon
+                  source={{
+                    kind: "plugin",
+                    pluginId: t().pluginId,
+                    icon: pluginButtons().find((b) => b.pluginId === t().pluginId)?.icon ?? "plug",
+                  }}
+                />
+              </span>
+              <span class="plugin-toast-text">
+                <span class="plugin-toast-head">
+                  <span class="plugin-toast-title">{t().toast.title}</span>
+                  <Show when={t().toast.tag}>
+                    <span class="plugin-toast-tag">{t().toast.tag}</span>
+                  </Show>
+                  <Show when={t().toast.more > 0}>
+                    <span class="plugin-toast-more">+{t().toast.more}</span>
+                  </Show>
+                </span>
+                <Show when={t().toast.body}>
+                  <span class="plugin-toast-body">{t().toast.body}</span>
                 </Show>
               </span>
-              <Show when={t().toast.body}>
-                <span class="plugin-toast-body">{t().toast.body}</span>
-              </Show>
             </button>
           </Portal>
         )}

@@ -7,6 +7,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  untrack,
 } from "solid-js";
 import {
   captureSessionNow,
@@ -38,9 +39,11 @@ import {
   waitingPanes,
   paneAttention,
   paneAttentionMessage,
+  attentionTitle,
 } from "./stores/attention";
 import { initTheme, importBase16Theme } from "./stores/theme";
-import { initUpdater } from "./stores/updater";
+import { initUpdater, updaterPhase, updaterVersion } from "./stores/updater";
+import { markPaneRead, markPluginRead, pushNotification } from "./stores/notifications";
 import {
   closeOverlay,
   findPluginOverlay,
@@ -313,11 +316,34 @@ export default function App() {
     const waiting = waitingPanes();
     const live = new Set(waiting);
     for (const id of notifiedPanes) {
-      if (!live.has(id)) notifiedPanes.delete(id);
+      if (!live.has(id)) {
+        notifiedPanes.delete(id);
+        markPaneRead(id);
+      }
     }
 
     const fresh = waiting.filter((id) => !notifiedPanes.has(id));
     for (const id of fresh) notifiedPanes.add(id);
+
+    // Every episode goes in the notification centre, one row per pane: the
+    // burst that gets a single popup below still names each pane there. It is
+    // read already if the window had focus (the dot was in view), and becomes
+    // read once the pane stops waiting either way.
+    untrack(() => {
+      for (const id of fresh) {
+        const kind = paneAttention(id);
+        const tab = store.state.tabs.find((t) => findPane(t.root, id));
+        pushNotification({
+          source: { kind: "pane", paneId: id },
+          title: kind ? attentionTitle(kind, paneAttentionMessage(id)) : "A pane is waiting for you",
+          tag: tab?.title,
+          read: document.hasFocus(),
+          open: () => {
+            if (store.focusPaneAnywhere(id)) focusActivePane();
+          },
+        });
+      }
+    });
 
     if (fresh.length === 0 || !desktopNotifications()) return;
     if (typeof document !== "undefined" && document.hasFocus()) return;
@@ -342,6 +368,30 @@ export default function App() {
       .catch(() => {
         /* No notification service here — the badge and the dot still say it. */
       });
+  });
+
+  // Opening a plugin's view is reading what it raised.
+  createEffect(() => {
+    const view = store.state.sidebarView;
+    if (view?.startsWith("plugin:")) markPluginRead(view.slice(7, view.indexOf("/")));
+  });
+
+  // An app update joins the notification centre once, when it is found; the
+  // dot on the settings button keeps saying it until it is installed.
+  createEffect(() => {
+    if (updaterPhase() !== "available") return;
+    const version = updaterVersion();
+    untrack(() =>
+      pushNotification({
+        source: { kind: "host", icon: "update" },
+        title: "Update available",
+        tag: version ? `v${version}` : undefined,
+        body: "Install it from Settings → Updates.",
+        open: () => {
+          if (!settingsOpen()) toggleSettings();
+        },
+      })
+    );
   });
 
   // Close the find bar when focus leaves the pane it was opened on (pane

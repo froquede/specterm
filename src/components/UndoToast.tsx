@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { tabBarEdge } from "../stores/settings";
+import { IconInfo } from "../lib/icons";
 import {
   dismissUndoToast,
   pauseUndoToast,
@@ -30,6 +31,9 @@ export default function UndoToast() {
               if (e.key === "Escape") dismissUndoToast();
             }}
           >
+            <span class="undo-toast-icon">
+              <IconInfo size={14} stroke-width={1.75} />
+            </span>
             <span class="undo-toast-message">{t.message}</span>
             <Show when={t.canUndo}>
               {(canUndo) => (

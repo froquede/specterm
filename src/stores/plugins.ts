@@ -1,3 +1,4 @@
+import { markRead, pushNotification } from "./notifications";
 import { createSignal } from "solid-js";
 import { getBackend, windowBoot } from "../backends";
 import type {
@@ -153,6 +154,8 @@ export interface ActiveToast {
   pluginId: string;
   viewKey: PluginViewKey;
   toast: PluginToast;
+  /** Its row in the notification centre, marked read when the toast is clicked. */
+  entryId: number;
 }
 
 const [pluginToast, setPluginToast] = createSignal<ActiveToast | null>(null);
@@ -171,8 +174,25 @@ function startToastTimer(ms: number) {
 
 function showToast(pluginId: string, toast: PluginToast) {
   const button = pluginButtons().find((b) => b.pluginId === pluginId);
-  if (!button || isViewOpenImpl(button.viewKey)) return;
-  setPluginToast({ pluginId, viewKey: button.viewKey, toast });
+  const viewOpen = !!button && isViewOpenImpl(button.viewKey);
+  // Recorded in the notification centre even when it is not shown: a toast
+  // skipped because the view is open is already read, one with no button to
+  // hang from is still news.
+  const entryId = pushNotification({
+    source: { kind: "plugin", pluginId, icon: button?.icon ?? "plug" },
+    title: toast.title,
+    tag: toast.tag ?? undefined,
+    body: toast.body ?? undefined,
+    read: viewOpen,
+    open: button
+      ? () => {
+          if (toast.payload !== null) reveal(pluginId, toast.payload);
+          showViewImpl(button.viewKey);
+        }
+      : undefined,
+  });
+  if (!button || viewOpen) return;
+  setPluginToast({ pluginId, viewKey: button.viewKey, toast, entryId });
   startToastTimer(TOAST_MS);
 }
 
@@ -236,6 +256,7 @@ export function openPluginToast() {
   const active = pluginToast();
   if (!active) return;
   dismissPluginToast();
+  markRead(active.entryId);
   if (active.toast.payload !== null) reveal(active.pluginId, active.toast.payload);
   showViewImpl(active.viewKey);
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.41.0 — 2026-12-03
+
+### Added
+- **A notification centre.** A bell on the tab bar keeps what asked for your
+  attention in this window, newest first: plugin toasts (the ones skipped
+  because the view was open too), panes that started waiting, the app's own
+  heads-ups and an available update. Its count is what came in since you last
+  opened it. A row does what its toast would have done (opens the plugin's
+  view, goes to the waiting pane), and rows can be dismissed one by one or
+  cleared.
+
+### Changed
+- **Toasts look like the rest of the app.** The plugin toast, "Pane moved ·
+  Undo" and the updater's toast drop the accent outline for the panes' quiet
+  border, radius and a soft shadow; the plugin toast leads with the plugin's
+  own icon.
+
 ## 0.40.1 — 2026-11-30
 
 ### Fixed

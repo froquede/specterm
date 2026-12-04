@@ -1229,10 +1229,10 @@ body,
   font-size: 11px;
   text-align: center;
   color: var(--fg);
-  background: var(--bg-chrome);
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  background: var(--float-bg);
+  border: 1px solid var(--float-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--float-shadow);
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 0.25s ease, transform 0.25s ease;
@@ -2599,6 +2599,44 @@ body.resizing-sidebar .xterm {
   overflow-wrap: anywhere;
 }
 
+/* --- Floating cards: toasts and the notification centre --------------------
+
+   One surface for everything that floats over the panes and talks to you: the
+   plugin toast, the host's "Pane moved · Undo", the notification centre. A
+   card on the frame like the panes are — the same quiet border and radius —
+   lifted by a shadow rather than outlined in the accent, which is left for the
+   small icon tile that says where it came from. */
+:root {
+  --float-bg: color-mix(in srgb, var(--bg-chrome), var(--fg) 3%);
+  --float-border: color-mix(in srgb, var(--border) 85%, var(--fg) 15%);
+  --float-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 12px 32px -6px rgba(0, 0, 0, 0.45);
+}
+
+/* The icon tile, shared by the toast and the centre's rows. Tinted by source:
+   a plugin in the accent, a waiting pane in yellow (the waiting dot's
+   urgency), the host neutral. */
+.notif-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.notif-icon[data-source="pane"] {
+  background: color-mix(in srgb, var(--ansi-yellow) 16%, transparent);
+  color: var(--ansi-yellow);
+}
+
+.notif-icon[data-source="host"] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg-muted);
+}
+
 /* A plugin's heads-up (a new message), under its tab-bar button — above it when
    the bar sits at the bottom. Portalled to <body> and placed by TabBar from the
    button's rect; see the comment there. Clicking it opens the plugin's view. */
@@ -2606,21 +2644,22 @@ body.resizing-sidebar .xterm {
   position: fixed;
   z-index: 900;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: flex-start;
+  gap: 10px;
   width: 300px;
-  padding: 8px 11px 9px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--bg-chrome);
+  padding: 10px 12px 10px 10px;
+  border: 1px solid var(--float-border);
+  border-radius: var(--radius);
+  background: var(--float-bg);
   color: var(--fg);
   font: inherit;
   font-size: 12px;
   text-align: left;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
-  animation: plugin-toast-in 0.18s ease-out;
+  box-shadow: var(--float-shadow);
+  animation: plugin-toast-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .plugin-toast.is-above {
@@ -2628,10 +2667,20 @@ body.resizing-sidebar .xterm {
 }
 
 .plugin-toast:hover {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--float-bg), var(--fg) 4%);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--float-border));
 }
 
-.plugin-toast-head {
+.plugin-toast-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.plugin-toast-head,
+.notif-head {
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -2641,9 +2690,11 @@ body.resizing-sidebar .xterm {
 
 /* Who it is from comes first: when the title and the tag don't both fit, the
    tag (a task label, often long) gives up its width several times faster. */
-.plugin-toast-title {
+.plugin-toast-title,
+.notif-title {
   flex: 0 1 auto;
   min-width: 0;
+  color: var(--fg-bright, var(--fg));
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2651,13 +2702,16 @@ body.resizing-sidebar .xterm {
 }
 
 .plugin-toast-tag,
-.plugin-toast-more {
+.plugin-toast-more,
+.notif-tag,
+.notif-time {
   flex-shrink: 0;
   color: var(--fg-muted);
   font-size: 11px;
 }
 
-.plugin-toast-tag {
+.plugin-toast-tag,
+.notif-tag {
   flex: 0 4 auto;
   min-width: 0;
   overflow: hidden;
@@ -2667,12 +2721,17 @@ body.resizing-sidebar .xterm {
 
 .plugin-toast-more {
   margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  line-height: 16px;
 }
 
-.plugin-toast-body {
+.plugin-toast-body,
+.notif-body {
   width: 100%;
-  color: var(--fg);
-  line-height: 1.4;
+  color: var(--fg-muted);
+  line-height: 1.45;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2681,12 +2740,12 @@ body.resizing-sidebar .xterm {
 }
 
 @keyframes plugin-toast-in {
-  from { opacity: 0; transform: translateY(-4px); }
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
 
 @keyframes plugin-toast-in-above {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
 
@@ -2706,25 +2765,32 @@ body.resizing-sidebar .xterm {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   max-width: min(480px, calc(100vw - 32px));
-  padding: 6px 6px 6px 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--bg-chrome);
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--float-border);
+  border-radius: var(--radius);
+  background: var(--float-bg);
   color: var(--fg);
   font-size: 12px;
   -webkit-app-region: no-drag;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
-  animation: undo-toast-in 0.18s ease-out;
+  box-shadow: var(--float-shadow);
+  animation: undo-toast-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .undo-toast.is-above-bar {
   bottom: calc(var(--tab-bar-height) + 12px);
 }
 
+.undo-toast-icon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--fg-muted);
+}
+
 .undo-toast-message {
   min-width: 0;
+  padding: 3px 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2732,18 +2798,19 @@ body.resizing-sidebar .xterm {
 
 .undo-toast-action {
   flex-shrink: 0;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border: none;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s ease;
 }
 
 .undo-toast-action:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .undo-toast-action:disabled {
@@ -2752,8 +2819,166 @@ body.resizing-sidebar .xterm {
 }
 
 @keyframes undo-toast-in {
-  from { opacity: 0; transform: translate(-50%, 4px); }
+  from { opacity: 0; transform: translate(-50%, 6px) scale(0.98); }
   to { opacity: 1; transform: translateX(-50%); }
+}
+
+/* The notification centre (components/NotificationCenter.tsx), hanging off the
+   bell like a plugin toast hangs off its button. */
+.notif-center {
+  position: fixed;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-height: min(520px, calc(100vh - 96px));
+  border: 1px solid var(--float-border);
+  border-radius: var(--radius);
+  background: var(--float-bg);
+  color: var(--fg);
+  font-size: 12px;
+  box-shadow: var(--float-shadow);
+  -webkit-app-region: no-drag;
+  overflow: hidden;
+  animation: plugin-toast-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.notif-center.is-above {
+  animation-name: plugin-toast-in-above;
+}
+
+.notif-center-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 8px 14px;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.notif-center-title {
+  color: var(--fg-bright, var(--fg));
+  font-weight: 600;
+}
+
+.notif-center-clear {
+  padding: 3px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.notif-center-clear:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.notif-center-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.notif-center-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 16px 30px;
+  color: var(--fg-muted);
+}
+
+.notif-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 28px 8px 8px;
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: background 0.12s ease;
+}
+
+.notif-row.is-actionable {
+  cursor: pointer;
+}
+
+.notif-row:hover,
+.notif-row:focus-visible {
+  background: var(--bg-hover);
+}
+
+.notif-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.notif-time {
+  margin-left: auto;
+  padding-left: 4px;
+}
+
+/* New since the centre was last opened: the accent dot, where the dismiss
+   button sits until the row is hovered. */
+.notif-row.is-unread::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  right: 11px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.notif-row:hover::after {
+  display: none;
+}
+
+.notif-dismiss {
+  position: absolute;
+  top: 7px;
+  right: 5px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.notif-row:hover .notif-dismiss,
+.notif-row:focus-within .notif-dismiss {
+  display: flex;
+}
+
+.notif-dismiss:hover {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+
+/* With the dismiss slot reserved on the right, the time sits just left of it. */
+.notif-row .notif-time {
+  margin-right: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notif-center { animation: none; }
 }
 
 /* Under a chip a pane is being dragged over: where a quick release puts it.

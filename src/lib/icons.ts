@@ -75,3 +75,9 @@ export { default as IconPaneCollapseV } from "lucide-solid/icons/chevrons-down-u
 export { default as IconPaneCollapseH } from "lucide-solid/icons/chevrons-right-left";
 export { default as IconPaneHide } from "lucide-solid/icons/eye-off";
 export { default as IconPaneReveal } from "lucide-solid/icons/eye";
+// The notification centre and the toasts that feed it.
+export { default as IconBell } from "lucide-solid/icons/bell";
+export { default as IconBellOff } from "lucide-solid/icons/bell-off";
+export { default as IconInfo } from "lucide-solid/icons/info";
+export { default as IconTerminalSquare } from "lucide-solid/icons/square-terminal";
+export { default as IconUpdate } from "lucide-solid/icons/circle-arrow-down";

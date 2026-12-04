@@ -563,6 +563,23 @@ try {
   await new Promise((r) => setTimeout(r, 400));
   check("no toast while the view is open", (await toast.count()) === 0);
 
+  // 6b. The notification centre keeps every toast, the skipped one too. The
+  //     two so far were read (one clicked, one raised with the view open); a
+  //     third with the view closed is new, and its row opens the view again.
+  await win.keyboard.press(HELLO_KEY);
+  await until("view closed", async () => !(await view.isVisible()));
+  await win.evaluate(() => window.specterm.pluginInvoke("hello", "toast", []));
+  const bellCount = win.locator(".tab-notifications .tab-icon-count");
+  check("the bell counts what is new", await until("bell count", async () => (await bellCount.textContent()) === "1"));
+  await win.locator(".tab-notifications").click();
+  const rows = win.locator('.notif-center .notif-row[data-source="plugin"]');
+  check("the centre lists every toast", await until("rows", async () => (await rows.count()) === 3), String(await win.locator(".notif-center .notif-row").allTextContents()));
+  check("only the new one is marked", (await win.locator('.notif-center .notif-row.is-unread[data-source="plugin"]').count()) === 1);
+  check("opening it clears the count", await until("count gone", async () => (await bellCount.count()) === 0));
+  await rows.first().click();
+  check("a row opens the plugin's view", await until("view via centre", () => view.isVisible()));
+  check("and the centre closes", (await win.locator(".notif-center").count()) === 0);
+
   // 7. A view that draws its own header gets no frame header.
   await win.keyboard.press(BARE_KEY);
   const bare = win.locator('.plugin-view[data-plugin="hello"]');

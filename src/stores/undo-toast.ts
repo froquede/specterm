@@ -1,3 +1,4 @@
+import { pushNotification } from "./notifications";
 import { createSignal } from "solid-js";
 
 // The host's own heads-up: "Pane moved to <tab> · Undo" after a move that
@@ -56,6 +57,10 @@ export function offerUndo(offer: UndoOffer) {
 
 /** Show a message with no Undo, replacing any earlier toast. */
 export function offerNotice(message: string) {
+  // Kept in the notification centre too, already read: it was shown here, in
+  // front of whoever caused it. Undo offers are not — "pane moved" is only
+  // worth anything while it can still be undone.
+  pushNotification({ source: { kind: "host", icon: "info" }, title: message, read: true });
   setUndoToast({ message, seq: ++seq });
   startTimer(UNDO_TOAST_MS);
 }
