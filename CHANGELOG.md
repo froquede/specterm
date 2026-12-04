@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.42.0 — 2026-12-03
+
+### Added
+- **Choose which tab bar buttons show.** Settings → Layout → Tab bar buttons
+  lists the sidebar, fullscreen and notification buttons and every plugin's
+  button, each with its icon and a checkbox. A hidden button keeps its
+  shortcut, a plugin whose button is hidden still shows its toasts (they hang
+  off the bell), and a plugin installed later shows its button until you hide
+  it. Settings always stays in the bar.
+
+### Changed
+- **The notification bell moved to the far end of the tab bar,** past the
+  clock and before the window controls, away from the icon cluster.
+
 ## 0.41.0 — 2026-12-03
 
 ### Added
