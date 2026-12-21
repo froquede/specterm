@@ -1300,9 +1300,11 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                   Resumable sessions
                 </label>
                 <SettingsInfo about="Resumable sessions">
-                  A restored pane that was running Claude Code remembers its
-                  session. "Type" leaves <code>claude --resume …</code> at the
-                  prompt for you to confirm; "run" submits it.
+                  A restored pane that was running Claude Code or Antigravity
+                  CLI remembers its session. "Type" leaves the command that
+                  resumes it (<code>claude --resume …</code>,{" "}
+                  <code>agy --conversation=…</code>) at the prompt for you to
+                  confirm; "run" submits it.
                 </SettingsInfo>
               </span>
             </div>

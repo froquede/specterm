@@ -37,6 +37,7 @@ import { INERT_LINK_HANDLER, installLinkLayer } from "./terminal-links";
 import { preparePaste } from "./paste";
 import { publishStoreChange, registerStoreSync } from "./store-sync";
 import { cancelPendingRestore, takePendingRestore } from "./session-restore";
+import { claudeSessionId } from "./session-providers/claude";
 import type { UnlistenFn } from "../backends/types";
 import type { SessionMeta } from "../types";
 
@@ -1276,7 +1277,7 @@ async function attachTerminalInner(
   if (instance.container === container) {
     instance.detachLinks ??= installLinkLayer(term, container, {
       cwd: () => instance.cwd,
-      sessionId: () => instance.sessionMeta?.id,
+      sessionId: () => claudeSessionId(instance.sessionMeta),
       openFile: (file) => instance.onOpenFile?.(file, "split"),
     });
     instance.detachSelection ??= installClickVsDragSelection(term, container);
@@ -1301,7 +1302,7 @@ async function attachTerminalInner(
     instance.detachLinks?.();
     instance.detachLinks = installLinkLayer(term, container, {
       cwd: () => instance.cwd,
-      sessionId: () => instance.sessionMeta?.id,
+      sessionId: () => claudeSessionId(instance.sessionMeta),
       openFile: (file) => instance.onOpenFile?.(file, "split"),
     });
     instance.detachSelection?.();
@@ -1328,7 +1329,7 @@ async function attachTerminalInner(
   // grabbed the mouse (Claude Code, vim, htop); a plain click still reaches it.
   instance.detachLinks = installLinkLayer(term, container, {
       cwd: () => instance.cwd,
-      sessionId: () => instance.sessionMeta?.id,
+      sessionId: () => claudeSessionId(instance.sessionMeta),
       openFile: (file) => instance.onOpenFile?.(file, "split"),
     });
   instance.detachSelection = installClickVsDragSelection(term, container);
@@ -1369,7 +1370,7 @@ async function attachTerminalInner(
       instance.detachLinks?.();
       instance.detachLinks = installLinkLayer(term, instance.container, {
         cwd: () => instance.cwd,
-        sessionId: () => instance.sessionMeta?.id,
+        sessionId: () => claudeSessionId(instance.sessionMeta),
         openFile: (file) => instance.onOpenFile?.(file, "split"),
       });
       mountWebgl();

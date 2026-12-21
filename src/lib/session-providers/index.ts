@@ -20,11 +20,12 @@ import {
   setSessionMeta,
 } from "../terminal-registry";
 import { detect as detectClaude, isRunning as claudeIsRunning } from "./claude";
+import { detect as detectAntigravity, isAgy } from "./antigravity";
 import { setPaneClaudeRunning, setProbeRequest } from "../claude-attention";
 import { sessionRestoreMode, claudeAttentionMode } from "../../stores/settings";
 
-// Slow on purpose. A session id doesn't change while a session runs, so this is
-// only ever racing the user closing a pane seconds after starting something —
+// Slow on purpose. A session id seldom changes while a session runs, so this is
+// mostly racing the user closing a pane seconds after starting something —
 // and the exact route needs claude to have spawned a child anyway, which is a
 // matter of the first tool call, not of poll frequency. Cheap enough to leave
 // running, rare enough to never show up in a profile.
@@ -54,10 +55,9 @@ async function pollOnce() {
   // A hidden window is a cheap way out for the restore side: ids are written
   // into a snapshot when a pane closes or the app quits, and neither happens
   // while nobody is looking — anything missed is picked up on the next visible
-  // tick, and the quit path re-polls explicitly. The attention side is the
-  // exact opposite case, so it doesn't take this exit: a window nobody is
-  // looking at is precisely where a waiting pane needs to be noticed, and the
-  // flag has to be up before the user comes back to it.
+  // tick. The attention side is the exact opposite case, so it doesn't take this
+  // exit: a window nobody is looking at is precisely where a waiting pane needs
+  // to be noticed, and the flag has to be up before the user comes back to it.
   if (!forAttention && typeof document !== "undefined" && document.hidden) {
     return;
   }
@@ -84,7 +84,14 @@ async function pollOnce() {
         if (forAttention) setPaneClaudeRunning(paneId, claudeIsRunning(procs));
         if (!forRestore) return;
         const known = getTerminalInstance(paneId)?.sessionMeta;
-        const found = await detectClaude(procs, getTerminalCwd(paneId), known);
+        const cwd = getTerminalCwd(paneId);
+        // The list runs outward from the shell, so the first agent in it is the
+        // one the pane is showing; any other was started by that one.
+        const agent = procs.find((p) => isAgy(p) || claudeIsRunning([p]));
+        const found =
+          agent && isAgy(agent)
+            ? await detectAntigravity(procs, cwd, known, backend)
+            : await detectClaude(procs, cwd, known);
         if (found !== known) setSessionMeta(paneId, found);
       })
     );

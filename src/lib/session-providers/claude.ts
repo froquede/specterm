@@ -178,6 +178,14 @@ async function heuristicFromTranscripts(cwd: string): Promise<string | null> {
 }
 
 /**
+ * The id to look a pane's transcript up by. Another provider's id names no
+ * transcript, and would only hide transcriptPath's newest-in-directory fallback.
+ */
+export function claudeSessionId(meta: SessionMeta | undefined): string | undefined {
+  return meta?.provider === PROVIDER ? meta.id : undefined;
+}
+
+/**
  * Where this pane's transcript is, if it has one.
  *
  * The session id is the exact answer and is used when the poll has found one;
