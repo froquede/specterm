@@ -36,6 +36,8 @@
     "test:e2e:vault": "vite build && node test/e2e-vault.mjs",
     "test:e2e:plugins": "vite build && node test/e2e-plugins.mjs",
     "test:e2e:ask-claude": "vite build && node test/e2e-ask-claude.mjs",
+    "test:e2e:antigravity": "vite build && node test/e2e-antigravity.mjs",
+    "test:antigravity": "node --experimental-strip-types test/antigravity-session.mjs",
     "test:selection": "node --experimental-strip-types test/selection-text.mjs",
     "test:paste": "node --experimental-strip-types test/paste.mjs",
     "test:links": "node --experimental-strip-types test/path-links.mjs && node --experimental-strip-types test/link-target.mjs",

@@ -48,6 +48,7 @@ const SUITES = [
   { name: "pane-view", file: "e2e-pane-view.mjs" },
   // Copies a selection through the menu's Copy and reads it back.
   { name: "ask-claude", file: "e2e-ask-claude.mjs", clipboard: true },
+  { name: "antigravity", file: "e2e-antigravity.mjs" },
   // Not an Electron suite — it drives electron/repo-sync.cjs against real git
   // in a temp sandbox, so it costs seconds and runs alongside the rest for free.
   { name: "repo-sync", file: "repo-sync.mjs" },
@@ -75,6 +76,8 @@ const SUITES = [
   // And the mermaid fence renderer from src/lib/markdown.ts: escaping only,
   // no DOM. Milliseconds.
   { name: "markdown", file: "markdown.mjs", node: ["--experimental-strip-types"] },
+  // Which agy conversation a pane is running, from agy's own files. Milliseconds.
+  { name: "antigravity-session", file: "antigravity-session.mjs", node: ["--experimental-strip-types"] },
   // The vault index: link resolution, outline, search, backlinks. Pure, no DOM.
   { name: "vault-index", file: "vault-index.mjs", node: ["--experimental-strip-types"] },
 ];

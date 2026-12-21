@@ -41,6 +41,11 @@ asserting on observable behavior.
   no real Claude Code runs. `ask-context.mjs` unit-tests the context file
   writer (`electron/ask-context.cjs`) directly.
 
+- **`e2e-antigravity.mjs`** — an Antigravity CLI conversation surviving its tab:
+  recorded while `agy` runs, offered when the tab is reopened, not offered once
+  it has been deleted. Sandboxed `HOME`, with a stand-in `agy` on `PATH`. How the
+  conversation is identified is unit-tested in `antigravity-session.mjs`.
+
 - **`e2e-links.mjs`** — click-to-copy for paths and URLs in output, and the
   modifier-click that opens them. The matching is a pure function tested in
   `path-links.mjs`, and stitching a wrapped line back together is tested in

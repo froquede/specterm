@@ -42,7 +42,7 @@
 import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import type { TerminalInstance } from "./terminal-registry";
 import { getBackend } from "../backends";
-import { transcriptPath } from "./session-providers/claude";
+import { claudeSessionId, transcriptPath } from "./session-providers/claude";
 import { DIAGRAM_HEADER_RE } from "./mermaid";
 import {
   addDiagram,
@@ -645,7 +645,7 @@ async function resolveExactSource(
   scraped: string
 ) {
   try {
-    const path = await transcriptPath(instance.cwd, instance.sessionMeta?.id);
+    const path = await transcriptPath(instance.cwd, claudeSessionId(instance.sessionMeta));
     if (!path || instance.disposed || tracked.exact) return;
     const backend = await getBackend();
     const tail = await backend.readFileTail(path, TRANSCRIPT_TAIL_BYTES);

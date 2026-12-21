@@ -18,7 +18,9 @@
 import type { SessionMeta } from "../types";
 import { sessionRestoreMode } from "../stores/settings";
 import { writePty } from "./pty";
-import { stillResumable } from "./session-providers/claude";
+import { getBackend } from "../backends";
+import { stillResumable as claudeResumable } from "./session-providers/claude";
+import { stillResumable as antigravityResumable } from "./session-providers/antigravity";
 import { getTerminalCwd } from "./terminal-registry";
 
 const pending = new Map<string, SessionMeta>();
@@ -46,6 +48,13 @@ export function consumePendingRestore(paneId: string): SessionMeta | undefined {
 export function cancelPendingRestore(paneId: string) {
   pending.delete(paneId);
   pendingCommands.delete(paneId);
+}
+
+/** Ask the provider that recorded a session whether it is still there. */
+async function stillResumable(meta: SessionMeta, cwd: string): Promise<boolean> {
+  if (meta.provider === "claude") return claudeResumable(meta, cwd);
+  if (meta.provider === "antigravity") return antigravityResumable(meta, await getBackend());
+  return false; // written by a version that knew a provider this one doesn't
 }
 
 // How long to wait after the shell's first output before writing. The command
